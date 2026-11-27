@@ -1,0 +1,39 @@
+.title-buttons { width: min(100%, 412px); }
+.title-buttons .hero-button { width: min(100%, 300px); }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .title-screen { background: #131b36; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .title-world {
+  border: 0; border-image: none; background: url('/art/midnight-cover.webp') center / cover no-repeat;
+}
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .air-leaves { display: none; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .hero-button {
+  --hi: #cd805d; --base: #9b443d; --shade: #6b303a;
+}
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .flight-screen { background: #15243a; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .route-instrument {
+  color: #ffebbe; border-color: #8b7857; background: linear-gradient(150deg,#263d51,#242a47);
+  box-shadow: inset 0 0 0 1px #efd394, inset 0 0 0 3px #455267, 0 3px 7px #101b2c66;
+}
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .route-caption::after { background: repeating-linear-gradient(115deg,#eab46b 0 4px,transparent 4px 9px,#86c4b8 9px 13px,transparent 13px 18px); }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .route-stop i { color: #c2e4de; border-color: #84a3a4; background: #2a4450; box-shadow: none; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .route-stop.reached i,
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .route-stop:nth-last-child(2) i { color: #243546; border-color: #e2bd79; background: #efd08f; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .route-cursor { background: #f8bd79; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .route-ink { background: #88d1bd; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .approaching .route-caption > span { color: #ffd989; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .picnic-welcome {
+  border-radius: 3px 8px; border-color: #e3bf83; color: #ffedc3;
+  background: linear-gradient(115deg,#182d42,#30324b);
+  box-shadow: inset 0 0 0 2px #213545, inset 0 0 0 3px #ac8e65, 0 4px 10px #151c30aa;
+}
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .granny-line b { color: #f0c482; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .granny-line q { quotes: none; }
+#app:is([data-route="stage-three"],[data-route="full-journey"]) .result-view[data-delivery="hit"] .result-emblem { background: #273c51; color: #ffd890; }
+@media (max-aspect-ratio: 9/10) {
+  #app:is([data-route="stage-three"],[data-route="full-journey"]) .title-world { background-image: url('/art/midnight-cover-portrait.webp'); background-position: center top; }
+  #app:is([data-route="stage-three"],[data-route="full-journey"]) .title-content { bottom: clamp(45px, 10vh, 115px); }
+  .title-buttons { width: min(92vw, 410px); }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .title-buttons { width: min(54vw, 370px); }
+  .title-buttons .hero-button { width: 100%; }
+}

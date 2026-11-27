@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CHARGE_MS, FlightModel, ringCenterY } from '../src/flight-model.ts';
-import { STAGE_ONE, STAGE_TWO, type Stage } from '../src/stage.ts';
+import { STAGE_ONE, STAGE_TWO, STAGE_THREE, type Stage } from '../src/stage.ts';
 import type { UpgradeTrack } from '../src/pilot.ts';
 
 const ranks = { spring: 1, wing: 1, bounce: 1, magnet: 1 };
@@ -15,8 +15,8 @@ function start(bonus: UpgradeTrack, stage: Stage = STAGE_ONE) {
   return plane;
 }
 
-test('the afterburner extends the actual ring boost on either route', () => {
-  for (const stage of [STAGE_ONE, STAGE_TWO]) {
+test('the afterburner extends the actual ring boost on all routes', () => {
+  for (const stage of [STAGE_ONE, STAGE_TWO, STAGE_THREE]) {
     const plane = start('spring', stage);
     const ring = plane.rings[0];
     plane.x = ring.x - 1;
@@ -33,7 +33,10 @@ test('Double Stuffing fills up to two empty slots and preserves the cap', () => 
     const plane = start('wing');
     plane.extendField(5000);
     const feather = plane.feathers[0];
-    for (let i = 0; i < spent; i++) plane.useFlap();
+    for (let i = 0; i < spent; i++) {
+      assert.equal(plane.useFlap(), true);
+      for (let frame = 0; frame < 3; frame++) plane.step(50);
+    }
     plane.x = feather.x - 1;
     plane.y = feather.y;
     plane.vy = 0;

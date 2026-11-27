@@ -1,24 +1,4 @@
-/* The two destinations share a brass itinerary clip and the pilot's flight rig. */
-.route-picker {
-  display:inline-flex; align-items:stretch; padding:4px; gap:3px;
-  color:#fff1d0; background:#193c36; border:1px solid #d7b67d; border-radius:10px;
-  box-shadow:inset 0 0 0 2px #36584c,0 3px 8px #142c3770;
-}
-.route-picker button {
-  display:flex; align-items:center; gap:8px; min-height:44px; padding:5px 10px;
-  border:0; border-radius:5px; text-align:left; color:inherit; background:transparent;
-  font:700 15px/1.08 Barlow,sans-serif;
-}
-.route-picker small { display:block; margin-bottom:3px; font:700 10px/1 Barlow,sans-serif; letter-spacing:.08em; text-transform:uppercase; }
-.route-picker button[aria-pressed="true"] {
-  background:linear-gradient(#fff1cb,#f3d59d); color:#173f40;
-  box-shadow:inset 0 0 0 1px #fff1cd,0 1px 3px #101d24a1;
-}
-.route-picker button:hover { text-decoration:underline; text-underline-offset:3px; }
-.route-picker button:focus-visible { position:relative; z-index:1; }
-.route-picker .icon { font-size:19px; }
 .hero-button { width:100%; white-space:nowrap; padding-inline:31px; }
-#menu-landing-best { color:#f6d594; }
 #app[data-route="stage-two"] .title-screen { background:#174056; }
 #app[data-route="stage-two"] .title-world {
   border:0; border-image:none; background:url('/art/december-cover.webp') center / cover no-repeat;
@@ -39,7 +19,6 @@
 #app[data-route="stage-two"] .granny-line b { color:#953a33; }
 #duck-button { min-width:114px; min-height:46px; padding:9px 10px; font-size:17px; gap:5px; white-space:nowrap; }
 #duck-button[aria-disabled="true"] { font-size:14px; }
-.onward-button { display:inline-flex; align-items:center; gap:7px; padding:8px 10px; min-height:44px; margin:6px auto -7px; background:transparent; border:0; color:#24534e; font-weight:700; text-decoration:underline; text-underline-offset:3px; }
 .airspeed-control {
   display:flex; align-items:stretch; flex:none; gap:1px; padding:2px;
   background:#142f32; color:#f9e6b9; border:1px solid #af9867; border-radius:8px;
@@ -61,9 +40,6 @@
   #app[data-route="stage-two"] .title-content { bottom:clamp(28px,12vh,140px); }
 }
 @media (max-width:650px) {
-  .route-picker button { gap:5px; font-size:14px; padding-inline:8px; }
-  .route-picker small { font-size:9px; }
-  .route-picker .icon { font-size:16px; }
   .flight-screen[data-phase="flying"] .flight-dock { display:grid; grid-template-columns:auto minmax(0,1fr); gap:3px 6px; align-items:center; }
   .flight-screen[data-phase="flying"] .airspeed-control { grid-column:1; grid-row:1 / span 2; align-self:stretch; }
   .flight-screen[data-phase="flying"] .wing-instrument { grid-column:2; grid-row:1; justify-content:center; }
@@ -82,7 +58,6 @@
   #duck-button { min-width:64px; }
 }
 @media (max-height:500px) and (orientation:landscape) {
-  .route-picker { grid-column:1/-1; }
   .title-content { top:49%; transform:translateY(-43%); }
   .title-content h1 { width:min(85%,250px); }
   .title-buttons { gap:7px; }

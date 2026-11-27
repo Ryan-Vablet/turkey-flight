@@ -1,3 +1,4 @@
+import { paintDrumstick, paintFloatingDrumstick } from './drumstick-art';
 import {
   RING_OPENING, START_X, ringCenterY, type FieldFeather, type FieldRing, type FieldStamp,
   type FlightEffect, type FlightPhase, type FlightPoint, type HayBale,
@@ -5,14 +6,19 @@ import {
 import { paintLandingLawn, paintMeadow, paintRouteLandmarks } from './route-art';
 import { CELEBRATION_SECONDS } from './celebration';
 import { cottageDoorOpen, facingCottage, paintGranny, turkeyDance } from './picnic-art';
-import { WORLD_UNITS_PER_METRE, type Stage } from './stage';
+import {
+  JOURNEY_CHECKPOINT_METRES, STAGE_THREE, WORLD_UNITS_PER_METRE, endsInTimesSquare, type Stage,
+} from './stage';
 import { type Reindeer, type WinterDrop } from './winter-traffic';
 import { paintWinterTraffic } from './reindeer-art';
 import { paintLanternGates } from './lantern-art';
+import { paintCityHazards } from './city-hazard-art';
+import { blendMidnightWorld, paintMidnightWorld, paintRooftopPad, paintSignalGates } from './midnight-art';
 import type { ScarfId } from './pilot';
 import { canvasPainter, paintTurkey } from './scarf-art';
 import {
-  paintDecemberLauncher, paintSnowCushion, paintWinterWorld, paintWorkshopWelcome, WORKSHOP_DOOR_OFFSET,
+  paintDecemberLauncher, paintSnowCushion, paintWinterLandscape, paintWinterLandmarks, paintWorkshopWelcome,
+  WORKSHOP_DOOR_OFFSET,
 } from './winter-art';
 
 interface FarmView {
@@ -44,23 +50,22 @@ interface FarmView {
   reducedMotion: boolean;
   descending?: boolean;
   celebrationTime: number | null;
+  ambientTime?: number;
 }
 
 const paths = new Map<string, Path2D>();
 const strawByBale = new Map<number, Path2D[]>();
 const ringWidth = 23;
 const ringHeight = RING_OPENING + 4.5;
+const launchLeafColors = ['#db9651', '#e8bd6c', '#bf6751'];
+const journeyCityOffset = JOURNEY_CHECKPOINT_METRES * WORLD_UNITS_PER_METRE;
+const workshopX = START_X + journeyCityOffset;
+const valleyTransitionWidth = 155 * WORLD_UNITS_PER_METRE;
 
 function smoothstep(value: number) {
   const fraction = Math.max(0, Math.min(1, value));
   return fraction * fraction * (3 - 2 * fraction);
 }
-
-const stampFaces = {
-  1: { rim: '#ffd990', shade: '#a45b29', low: '#dd994a', fill: '#efb45d', ink: '#4b281a' },
-  3: { rim: '#ffdcaa', shade: '#9a4733', low: '#9a4733', fill: '#af4c34', ink: '#fff0c2' },
-  5: { rim: '#ffe0a4', shade: '#28564a', low: '#28564a', fill: '#316e5b', ink: '#fff0c2' },
-};
 
 function fixedPath(data: string) {
   let shape = paths.get(data);
@@ -72,24 +77,75 @@ function fixedPath(data: string) {
 }
 
 export function paintFarm(
-  ctx: CanvasRenderingContext2D, view: FarmView, meadow?: HTMLImageElement, winterPanorama?: HTMLImageElement,
+  ctx: CanvasRenderingContext2D, view: FarmView, meadow?: HTMLImageElement,
+  winterPanorama?: HTMLImageElement, midnightPanorama?: HTMLImageElement,
 ) {
   const { width, height, sky, ground, cameraX, x, y, vy, phase, flap, t, charge,
     bales, stamps, feathers = [], rings, boostRemaining, effects, preview, bestX, reducedMotion, descending = false,
     celebrationTime, stage, reindeer, drops, dodgeRemaining, scarf = 'airmail' } = view;
-  const winter = stage.id === 'stage-two';
+  const journey = stage.id === 'full-journey';
+  const winter = stage.id === 'stage-two' || journey;
+  const midnight = stage.id === 'stage-three';
+  const midnightFinale = endsInTimesSquare(stage);
+  const winterAt = (worldX: number) => winter && (!journey || worldX < workshopX);
+  const cityView = journey
+    ? { ...view, stage: STAGE_THREE, x: x - journeyCityOffset, cameraX: cameraX - journeyCityOffset, journeyLeg: true }
+    : midnight ? view : null;
+  const celebrating = celebrationTime !== null;
   const targetX = START_X + stage.destinationMetres * WORLD_UNITS_PER_METRE;
   const inFlight = phase === 'flying';
   const ducking = inFlight && dodgeRemaining > 0;
-  const picnicTime = celebrationTime === null ? null : reducedMotion ? CELEBRATION_SECONDS : celebrationTime;
+  const picnicTime = celebrationTime === null || midnightFinale ? null : reducedMotion ? CELEBRATION_SECONDS : celebrationTime;
   const dance = picnicTime === null ? null : turkeyDance(picnicTime);
-  const facing = !dance ? 1 : winter ? x > targetX + WORKSHOP_DOOR_OFFSET ? -1 : 1 : facingCottage(x);
+  const facing = midnightFinale && celebrating ? x > targetX ? -1 : 1
+    : !dance ? 1 : winter ? x > targetX + WORKSHOP_DOOR_OFFSET ? -1 : 1 : facingCottage(x);
   const ink = '#512b37';
   const tau = Math.PI * 2;
   const { path, ellipse, line, gradient } = canvasPainter(ctx);
   function seeded(n: number) {
     const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
     return v - Math.floor(v);
+  }
+  function launchGust(sx: number) {
+    const progress = t / .58;
+    const spread = 1 - (1 - progress) ** 2;
+    const force = .58 + charge * .42;
+    const lift = Math.sin(progress * Math.PI);
+    ctx.save();
+    ctx.translate(sx, ground - 8);
+    ctx.globalAlpha = Math.min(1, progress * 18) * (1 - progress ** 1.6);
+
+    // Two curls of displaced air open out from under the board.
+    const curl = fixedPath('M4 -4 C-4 1 -15 1 -22 -5 C-26 -9 -23 -13 -19 -11');
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * (29 + 21 * spread * force), -4 - lift * 4);
+      ctx.scale(-side * (.5 + spread * .95) * force, .65 + lift * .42);
+      line(curl, midnight ? '#577489' : '#aa7049', 3.1);
+      line(curl, midnight ? '#e7f5f5' : '#ffe8ae', 1.8);
+      ctx.restore();
+    }
+
+    // Granny's launchpad is still in autumn. Santa's is packed with snow.
+    const leaf = fixedPath('M-5 0 Q-2 -4.5 4 -.8 L6 -.4 Q1 4.3 -5 0Z');
+    const count = 3 + Math.round(charge * 3);
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const drift = (24 + seeded(i + 31) * 38) * spread * force;
+      const up = (14 + seeded(i + 54) * 33) * lift * force;
+      ctx.save();
+      ctx.translate(side * (17 + drift), -up - 2 + progress * 6);
+      ctx.rotate(side * (.45 + spread * (2.1 + i * .35)));
+      if (midnight) {
+        ellipse(0, 0, 3.2 - i * .18, 2.1, '#c8e1e8');
+        ellipse(-.35, -.8, 1.7, 1.1, '#fffae3');
+      } else {
+        path(leaf, launchLeafColors[i % launchLeafColors.length], '#855a3c', .85);
+        line(fixedPath('M-3.5 .3 L2.4 -.3'), '#f4d999', .8);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
   }
   function tree(sx: number, sy: number, scale: number, color: string, light: string) {
     ctx.save();
@@ -156,21 +212,6 @@ export function paintFarm(
     ctx.restore();
   }
 
-  function scallopedStamp() {
-    const key = 'postage-stamp-edge';
-    const cached = paths.get(key);
-    if (cached) return cached;
-    const shape = new Path2D();
-    for (let i = 0; i <= 120; i++) {
-      const angle = i * tau / 120;
-      const radius = 15.2 + Math.cos(angle * 12) * 0.9;
-      shape.lineTo(Math.cos(angle) * radius * 1.11, Math.sin(angle) * radius);
-    }
-    shape.closePath();
-    paths.set(key, shape);
-    return shape;
-  }
-
   function glint(x: number, y: number, size: number, color: string) {
     ctx.save();
     ctx.translate(x, y);
@@ -179,42 +220,7 @@ export function paintFarm(
     ctx.restore();
   }
 
-  function stamp(sx: number, item: FieldStamp) {
-    const { value, y: sy, x: key } = item;
-    const { rim, shade, low, fill, ink } = stampFaces[value];
-    ctx.save();
-    ctx.translate(sx, sy);
-    const badge = value === 1 ? scallopedStamp()
-      : value === 3 ? fixedPath('M-13 -15 H-9 Q-7 -12 -5 -15 H5 Q7 -12 9 -15 H13 L18 -10 V-5 Q15 -3 18 -1 V9 L13 15 H9 Q7 12 5 15 H-5 Q-7 12 -9 15 H-13 L-18 10 V4 Q-15 2 -18 0 V-10Z')
-        : fixedPath('M-9 -16 H9 L18 -8 V8 L9 16 H-9 L-18 8 V-8Z');
-    ctx.translate(0.7, 2.2);
-    path(badge, '#59453266');
-    ctx.translate(-0.7, -2.2);
-    path(badge, gradient(0, -16, 0, 16, [[0, '#fff0c1'], [0.38, rim], [1, '#b98245']]), shade, 1.05);
-    const inset = value === 1 ? fixedPath('M-14 0 A14 12 0 1 0 14 0 A14 12 0 1 0 -14 0Z')
-      : value === 3 ? fixedPath('M-12 -12 H12 L15 -8 V8 L12 12 H-12 L-15 8 V-8Z')
-        : fixedPath('M-8 -12 H8 L14.8 -6.5 V6.5 L8 12 H-8 L-14.8 6.5 V-6.5Z');
-    path(inset, gradient(0, -13, 0, 12, [[0, fill], [1, low]]));
-    ctx.save();
-    ctx.translate(-5.2, 0.5);
-    path(fixedPath('M-2 0 L-5 4 C-8 3 -9 6 -7 7 C-7 9 -4 9 -3 6 L1 2Z'), '#fff0c2', '#622f24', 0.95);
-    path(fixedPath('M-3 0 Q-2 -2 -1 -5 C1 -9 7 -8 8 -4 C9 -1 7 2 4 3 L-1 4 Q-4 3 -3 0Z'), '#8d3d24', value === 3 ? '#ffe0a7' : '#622f24', 0.95);
-    line(fixedPath('M0 -4 Q2 -7 5 -5'), '#ffc470', 1.3);
-    ctx.restore();
-    ctx.font = '700 14px Barlow, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = value === 1 ? '#fff0c2' : '#40271d';
-    ctx.fillText(String(value), 8.2, 1.4);
-    ctx.fillStyle = ink;
-    ctx.fillText(String(value), 8.2, 0.35);
-    const shimmer = reducedMotion ? 0.38 : Math.max(0.18, Math.sin(t * 3 + key));
-    ctx.globalAlpha = shimmer;
-    glint(13, -12, 4, '#fffbe0');
-    ctx.restore();
-  }
-
-  function feather(sx: number, sy: number) {
+  function feather(sx: number, sy: number, winter: boolean) {
     ctx.save();
     ctx.translate(sx, sy);
     if (winter) ctx.scale(.75, .75);
@@ -325,21 +331,6 @@ export function paintFarm(
     ctx.restore();
   }
 
-  function drumstick(bitten: boolean) {
-    path(fixedPath('M3 -3 L13 -2 C15 -6 19 -5 19 -2 Q22 0 19 2 C19 5 15 6 13 3 L3 2Z'),
-      '#ffeac1', '#673b2c', 1.1);
-    line(fixedPath('M7 -0.5 L14 0'), '#e1b381', 0.9);
-    const meat = bitten
-      ? fixedPath('M-1 -7 C0 -4 -4 -3 -3 0 Q-4 3 -1 5 L4 3 Q8 1 6 -2 Q3 -4 -1 -7Z')
-      : fixedPath('M-14 -2 C-15 -8 -8 -12 -2 -9 C1 -7 2 -5 5 -4 C9 -2 9 2 5 4 C1 5 -1 7 -5 8 C-11 9 -15 4 -14 -2Z');
-    path(meat, gradient(0, -10, 0, 8, [[0, '#e9a157'], [0.34, '#bd632e'], [1, '#7c3826']]), '#69382b', 1.2);
-    if (!bitten) {
-      line(fixedPath('M-11 -3 C-10 -7 -6 -9 -3 -7 M-9 4 Q-6 5 -4 4'), '#f7ba6f', 1.15);
-      ellipse(-5, -3, 0.9, 0.7, '#793924');
-      ellipse(-7, 0.8, 0.85, 0.62, '#f6a45e');
-    }
-  }
-
   function eatLeg(age: number) {
     if (age >= 0.42) return;
     ctx.save();
@@ -347,7 +338,7 @@ export function paintFarm(
       ctx.translate(65, -25);
       ctx.scale(0.8, 0.8);
       ctx.globalAlpha = 1 - smoothstep((age - 0.25) / 0.17);
-      drumstick(false);
+      paintDrumstick(ctx, biteValue);
     } else {
       const take = smoothstep(age / 0.22);
       const bitten = age >= 0.22;
@@ -357,7 +348,7 @@ export function paintFarm(
       const size = 1 - followThrough * 0.64;
       ctx.scale(size, size);
       ctx.globalAlpha = 1 - followThrough;
-      drumstick(bitten);
+      paintDrumstick(ctx, biteValue, bitten);
     }
     ctx.restore();
     if (!reducedMotion && age >= 0.22) {
@@ -379,6 +370,7 @@ export function paintFarm(
     if (sx < -40 || sx > width + 40) return;
     const pickup = effect.kind === 'pickup' || effect.kind === 'feather';
     const featherPickup = effect.kind === 'feather';
+    const winter = winterAt(effect.x);
     const winterFeather = winter && featherPickup;
     const spark = winterFeather ? '#d7e9df' : '#fff1a8';
     const progress = Math.min(1, age / 0.5);
@@ -401,6 +393,26 @@ export function paintFarm(
         glint(spread, -spread * .36, 3.6, '#ffd092');
         glint(spread * .72, spread * .52, 3, '#fff2c4');
       }
+      ctx.restore();
+      return;
+    }
+    if (effect.kind === 'balloon') {
+      path(fixedPath('M-14 1L-7-5L-7-12L0-9L8-18L9-7L19-5L12 2L18 9L7 8L2 16L-4 8L-15 10L-8 4Z'),
+        '#e0a079', '#593453', 1.6);
+      glint(0, -1, 9, '#fff4c7');
+      if (!reducedMotion) {
+        const scatter = 15 + progress * 25;
+        glint(-scatter, -scatter * .43, 4, '#f6b4c2');
+        glint(scatter, scatter * .5, 3.7, '#ffeabb');
+      }
+      ctx.restore();
+      return;
+    }
+    if (effect.kind === 'steam') {
+      ctx.scale(reducedMotion ? 1 : 1 + progress * .5, reducedMotion ? 1 : 1 + progress * .35);
+      path(fixedPath('M-22 7Q-30-3-18-8Q-16-20-5-14Q4-19 8-12Q21-15 23-4Q33 2 25 12Q20 16 12 11Q4 18-4 12Q-16 18-22 7Z'),
+        '#e2edf0', '#789dac', 1.2);
+      line(fixedPath('M-19 1Q-14-7-7-5M2-7Q11-11 15-5Q19-5 21-1M-8 7Q0 11 6 6'), '#fafff5', 1.65);
       ctx.restore();
       return;
     }
@@ -554,10 +566,17 @@ export function paintFarm(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  if (winter) paintWinterWorld(ctx, { ...view, celebrationTime: picnicTime }, winterPanorama, meadow);
-  else autumnWorld();
+  if (winter) {
+    const valleyMix = journey ? smoothstep((x - workshopX) / valleyTransitionWidth) : 0;
+    const winterView = { ...view, celebrationTime: picnicTime };
+    if (valleyMix < 1) paintWinterLandscape(ctx, winterView, winterPanorama, meadow);
+    if (cityView) blendMidnightWorld(ctx, cityView, view.ambientTime ?? t, valleyMix, midnightPanorama);
+    if (valleyMix < 1) paintWinterLandmarks(ctx, winterView);
+  } else if (cityView) {
+    paintMidnightWorld(ctx, cityView, view.ambientTime ?? t, midnightPanorama);
+  } else autumnWorld();
 
-  if (!dance && bestX > 0 && bestX - cameraX > -25 && bestX - cameraX < width + 25) {
+  if (!celebrating && bestX > 0 && bestX - cameraX > -25 && bestX - cameraX < width + 25) {
     ctx.save();
     ctx.translate(bestX - cameraX, ground);
     ellipse(0, 2, 7, 2, '#75474788');
@@ -569,16 +588,21 @@ export function paintFarm(
   }
   bales.forEach(bale => {
     const sx = bale.x - cameraX;
-    const edge = (winter ? 40 : 38) * bale.stretch;
+    const edge = (winter || midnight ? 43 : 38) * bale.stretch;
     if (sx > -edge && sx < width + edge) {
-      if (winter) paintSnowCushion(ctx, sx, ground, bale);
+      if (winterAt(bale.x)) paintSnowCushion(ctx, sx, ground, bale);
+      else if (cityView) paintRooftopPad(ctx, sx, ground, bale);
       else hay(sx, bale);
     }
   });
 
-  if (winter && !dance) {
+  if (winter && !celebrating) {
     paintLanternGates(ctx, cameraX, width, ground, t, reducedMotion);
     paintWinterTraffic(ctx, reindeer, drops, cameraX, width, t, reducedMotion);
+  }
+  if (cityView && !celebrating) {
+    paintSignalGates(ctx, cityView);
+    if (phase !== 'landed') paintCityHazards(ctx, { cameraX: cityView.cameraX, width, ground, t, reducedMotion });
   }
 
   preview.forEach((point, i) => {
@@ -589,29 +613,33 @@ export function paintFarm(
     ellipse(tipX, tipY + 1, radius, radius, '#a66c3899');
     ellipse(tipX, tipY, radius - 0.45, radius - 0.45, '#fff3c3');
   });
-  if (!dance) {
+  if (!celebrating) {
     for (const item of stamps) {
       const sx = item.x - cameraX;
-      if (!item.collected && sx > -22 && sx < width + 22) stamp(sx, item);
+      if (!item.collected && sx > -28 && sx < width + 28) {
+        paintFloatingDrumstick(ctx, sx, item, view.ambientTime ?? t, reducedMotion);
+      }
     }
     for (const item of feathers) {
       const sx = item.x - cameraX;
-      if (!item.collected && sx > -22 && sx < width + 22) feather(sx, item.y);
+      if (!item.collected && sx > -22 && sx < width + 22) feather(sx, item.y, winterAt(item.x));
     }
     for (const item of rings) {
       if (!item.collected) expressRing(item, false);
     }
   }
-  const isWinterHit = (effect: FlightEffect) => effect.kind === 'poop' || effect.kind === 'snowball' || effect.kind === 'gate';
-  effects.forEach(effect => { if (!isWinterHit(effect)) impact(effect); });
+  const isHazardHit = (effect: FlightEffect) => effect.kind === 'poop' || effect.kind === 'snowball'
+    || effect.kind === 'gate' || effect.kind === 'balloon' || effect.kind === 'steam';
+  effects.forEach(effect => { if (!isHazardHit(effect)) impact(effect); });
 
   const charging = phase === 'charging';
   const recoil = inFlight && !reducedMotion ? Math.exp(-t * 9) : 0;
   const compression = charging ? charge : 0;
   const launcherX = START_X - cameraX;
-  if (winter && launcherX > -75 && launcherX < width + 75) {
+  if (inFlight && !reducedMotion && t < .58 && launcherX > -100) launchGust(launcherX);
+  if ((winter || midnight) && launcherX > -75 && launcherX < width + 75) {
     paintDecemberLauncher(ctx, launcherX, ground, compression, recoil, t, reducedMotion);
-  } else if (!winter && launcherX > -75 && launcherX < width + 65) {
+  } else if (!winter && !midnight && launcherX > -75 && launcherX < width + 65) {
     ctx.save();
     ctx.translate(launcherX, ground);
     ellipse(-12, 3, 50, 7, '#6d473e55');
@@ -619,7 +647,7 @@ export function paintFarm(
     path(fixedPath('M-23 -6 L-7 -31 L13 -6Z'), '#b1774e', '#77483c', 2);
     path(fixedPath('M-19 -7 L-6 -27 L0 -7Z'), '#dba06c');
     line(fixedPath('M-44 -12 Q-29 -36 -13 -12 Q-3 -3 10 -9'), '#80504e', 3);
-    const springHeight = 20 - compression * (reducedMotion ? 6 : 11);
+    const springHeight = 20 - compression * (reducedMotion ? 6 : 11) + recoil * (5 + charge * 5);
     ctx.save();
     ctx.translate(26, -7);
     ctx.scale(1, springHeight / 20);
@@ -651,20 +679,27 @@ export function paintFarm(
   const altitude = Math.max(0, ground - turkeyY - 18);
   ellipse(turkeyX + 3, ground + 2, Math.max(12, 27 - altitude * .05), 5, 'rgba(94,54,60,' + Math.max(.075, .24 - altitude * .001) + ')');
   if (inFlight && boostRemaining > 0) expressWake(turkeyX, y);
-  if (recoil > 0.02) {
+  if (inFlight && !reducedMotion && t < .55) {
     ctx.save();
     ctx.translate(turkeyX, y);
-    ctx.globalAlpha = Math.min(1, recoil * 2) * (0.45 + charge * .55);
-    line(fixedPath('M-44 15 Q-53 17 -64 22 M-49 23 Q-57 26 -66 29'), '#f8d38c', 1.7);
-    glint(-54, 7, 4, '#fff3ba');
-    glint(-39, 23, 3, '#fff3ba');
+    // The wake opens beneath the tail, then breaks away as the spring unloads.
+    ctx.globalAlpha = Math.min(1, t / .045) * (1 - smoothstep((t - .16) / .39)) * (.68 + .28 * charge);
+    ctx.scale(.82 + charge * .18 + t * .22, 1);
+    const edge = midnight ? '#8fb6c2' : '#c58d51';
+    path(fixedPath('M-32 12 Q-49 27 -82 33 Q-56 33 -39 23 Q-32 19 -32 12Z'), '#fff2c9', edge, .9);
+    path(fixedPath('M-45 10 Q-59 19 -75 21 Q-58 22 -48 16Z'), '#fff7df', edge, .7);
+    line(fixedPath('M-41 27 Q-49 33 -62 36'), midnight ? '#e0f4ff' : '#fff1b9', 1.85);
     ctx.restore();
   }
   let bounceSquash = 0;
   let biteAge = Infinity;
+  let biteValue: FieldStamp['value'] = 1;
   for (const effect of effects) {
     if (!reducedMotion && effect.kind === 'bounce') bounceSquash = Math.max(0, 1 - (t - effect.time) * 8);
-    if (effect.kind === 'pickup' || effect.kind === 'ring') biteAge = t - effect.time;
+    if (effect.kind === 'pickup' || effect.kind === 'ring') {
+      biteAge = t - effect.time;
+      biteValue = effect.value ?? 1;
+    }
   }
   ctx.save();
   ctx.translate(turkeyX, turkeyY + compression * (reducedMotion ? 3 : 10) + (ducking ? 4 : 0));
@@ -673,7 +708,8 @@ export function paintFarm(
     ctx.scale(1 + compression * .075 + bounceSquash * .10 - recoil * .065,
       1 - compression * .19 - bounceSquash * .21 + recoil * .14);
   }
-  ctx.rotate(dance?.tilt ?? (inFlight ? (descending ? 0.38 : Math.max(-0.29, Math.min(0.34, vy * 0.0011))) - flap * .06 : 0));
+  const watching = midnightFinale && celebrating && !reducedMotion ? -.10 * smoothstep(celebrationTime / .6) : 0;
+  ctx.rotate(dance?.tilt ?? (inFlight ? (descending ? 0.38 : Math.max(-0.29, Math.min(0.34, vy * 0.0011))) - flap * .06 : watching));
   if (ducking) ctx.scale(1.10, .63);
   paintTurkey(ctx, {
     scarf, inFlight, descending, ducking, flap, dance, reducedMotion, biteAge, eatLeg,
@@ -682,8 +718,8 @@ export function paintFarm(
   if (picnicTime !== null) {
     if (winter) paintWorkshopWelcome(ctx, x, cameraX, ground, targetX, picnicTime);
     else paintGranny(ctx, x, cameraX, ground, picnicTime);
-  } else {
-    effects.forEach(effect => { if (isWinterHit(effect)) impact(effect); });
+  } else if (!celebrating) {
+    effects.forEach(effect => { if (isHazardHit(effect)) impact(effect); });
     for (const item of rings) {
       if (!item.collected) expressRing(item, true);
     }

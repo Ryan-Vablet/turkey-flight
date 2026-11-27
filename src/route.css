@@ -32,6 +32,9 @@
 .route-stop.reached i { background:#345d47; color:#fff1bb; border-color:#355a45; }
 .route-stop:nth-last-child(2) i { color:#922f20; border-color:#a86243; background:#ffe1a9; }
 .route-stop:nth-last-child(2).reached i { background:#993e29; color:#fff1c3; }
+.route-stop.route-waypoint { top:7px; }
+.route-waypoint i { width:12px; height:12px; }
+.route-waypoint i svg, .route-waypoint > span { display:none; }
 .route-cursor {
   position:absolute; z-index:1; top:-3px; left:var(--travel);
   transform:translateX(-50%); width:9px; height:7px;

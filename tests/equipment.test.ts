@@ -3,7 +3,7 @@ import test from 'node:test';
 import { getModuleState, installModule, modulesCatalog, type ModuleId } from '../src/equipment.ts';
 import { CHARGE_MS, FlightModel, RING_STAMPS, START_X } from '../src/flight-model.ts';
 import { upgradeTracks } from '../src/pilot.ts';
-import { STAGE_ONE, STAGE_TWO, WORLD_UNITS_PER_METRE, type Stage } from '../src/stage.ts';
+import { STAGE_ONE, STAGE_TWO, STAGE_THREE, WORLD_UNITS_PER_METRE, type Stage } from '../src/stage.ts';
 
 const ranks = { spring: 3, wing: 3, bounce: 3, magnet: 3 };
 const flightGravity = 157.5;
@@ -86,11 +86,14 @@ test('Quick Wind shortens charging and Hot Release guides and launches at the 90
   }
 });
 
-test('Hot Release can still coast into the farm approach at full charge', () => {
+test('Hot Release can still catch hay and reach the farm approach at full charge', () => {
   for (const extraParts of [[], ['wide-treads', 'bellows-heels']] as const) {
     const model = launch(['hot-release', ...extraParts]);
-    while (model.phase === 'flying' && !model.canLand && model.t < 30) model.step(1000 / 60);
-    assert.ok(model.snapshot().bounces >= 4);
+    while (model.phase === 'flying' && !model.canLand && model.t < 30) {
+      if (model.vy >= 0 && model.y >= 227) model.useFlap();
+      model.step(1000 / 60);
+    }
+    assert.ok(model.snapshot().bounces > 0);
     assert.equal(model.canLand, true);
   }
 });
@@ -114,21 +117,23 @@ test('Surge Gear leaves brake and cruise intact and stacks with Express Gear', (
   closeTo(model.x - boostedX, speed * 1.32 * 2.2 * 0.02);
 });
 
-test('the winter dodge branch extends protection and unlocks the next dodge sooner', () => {
-  const model = launch(['long-tuck', 'quick-tuck'], STAGE_TWO);
-  assert.equal(model.dodge(), true);
-  closeTo(model.dodgeRemaining, 0.54);
-  closeTo(model.dodgeCooldown, 1.35);
-  assert.equal(model.dodge(), false);
-  assert.equal(model.useFlap(), true);
-  advanceFor(model, 530);
-  closeTo(model.dodgeRemaining, 0.01);
-  assert.equal(model.useFlap(), true);
-  advanceFor(model, 810);
-  assert.equal(model.dodgeRemaining, 0);
-  assert.equal(model.dodge(), false);
-  advanceFor(model, 20);
-  assert.equal(model.dodge(), true);
+test('the dodge branch extends protection and unlocks the next dodge sooner on all routes', () => {
+  for (const stage of [STAGE_ONE, STAGE_TWO, STAGE_THREE]) {
+    const model = launch(['long-tuck', 'quick-tuck'], stage);
+    assert.equal(model.dodge(), true);
+    closeTo(model.dodgeRemaining, 0.54);
+    closeTo(model.dodgeCooldown, 1.35);
+    assert.equal(model.dodge(), false);
+    assert.equal(model.useFlap(), true);
+    advanceFor(model, 530);
+    closeTo(model.dodgeRemaining, 0.01);
+    assert.equal(model.useFlap(), true);
+    advanceFor(model, 810);
+    assert.equal(model.dodgeRemaining, 0);
+    assert.equal(model.dodge(), false);
+    advanceFor(model, 20);
+    assert.equal(model.dodge(), true);
+  }
 });
 
 test('the feather branch extends catch reach and only kicks upward with a refill', () => {

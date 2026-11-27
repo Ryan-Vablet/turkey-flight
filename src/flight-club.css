@@ -5,6 +5,8 @@
   padding: clamp(12px, 2.6vw, 40px) clamp(8px, 2vw, 34px) clamp(12px, 1.8vw, 24px);
 }
 .club-proof {
+  display: grid;
+  align-content: start;
   min-width: 0;
   padding: clamp(5px, .85vw, 14px);
   color: #f8eac4;
@@ -14,7 +16,7 @@
 }
 .club-proof[aria-pressed=true] { background: #315646; border-color: #e7bf76; }
 .club-proof:hover { background-color: #2b5146; }
-.club-print { display: block; margin: auto; filter: drop-shadow(2px 4px 3px #10221e99); }
+.club-print { display: block; filter: drop-shadow(2px 4px 3px #10221e99); }
 .club-print > :is(svg,img) { width: 100%; display: block; height: auto; max-height: min(21vh, 180px); }
 .club-caption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; text-align: left; gap: 4px 8px; margin: 8px 3px 0; }
 .club-caption strong { font: 400 clamp(14px, 1.45vw, 22px)/1.1 var(--wk-display); }
@@ -68,7 +70,7 @@
 }
 @media (max-width: 480px) {
   .club-album { padding: 10px 4px 12px; gap: 8px; }
-  .club-caption { margin-inline: 1px; }
+  .club-caption { display: grid; justify-content: start; margin-inline: 1px; }
   .club-caption strong { font-size: 14px; }
   .club-caption [data-price] { font-size: 11px; }
   .club-tour { gap: 8px; margin-inline: 5px; }

@@ -22,9 +22,9 @@ export const modulesCatalog: readonly EquipmentModule[] = [
   { id: 'surge-gear', track: 'spring', name: 'Surge Gear', effect: 'Surge adds 32% forward speed.', price: 145, rank: 3, requires: 'quick-wind' },
   { id: 'express-gear', track: 'spring', name: 'Express Gear', effect: 'Express rings boost speed to 2.2×.', price: 170, rank: 3, requires: 'hot-release' },
 
-  { id: 'long-tuck', track: 'wing', name: 'Long Tuck', effect: 'Winter dodges last 0.16 seconds longer.', price: 65, rank: 2 },
+  { id: 'long-tuck', track: 'wing', name: 'Long Tuck', effect: 'Ducks and dives last 0.16 seconds longer.', price: 65, rank: 2 },
   { id: 'feather-comb', track: 'wing', name: 'Feather Comb', effect: 'Catch loose feathers 1.7 m farther away.', price: 75, rank: 2 },
-  { id: 'quick-tuck', track: 'wing', name: 'Quick Tuck', effect: 'Winter dodges recharge 0.45 seconds sooner.', price: 150, rank: 3, requires: 'long-tuck' },
+  { id: 'quick-tuck', track: 'wing', name: 'Quick Tuck', effect: 'Ducks and dives recharge 0.45 seconds sooner.', price: 150, rank: 3, requires: 'long-tuck' },
   { id: 'lift-stitch', track: 'wing', name: 'Lift Stitch', effect: 'Refilling a flap with a feather gives a small upward kick.', price: 165, rank: 3, requires: 'feather-comb' },
 
   { id: 'wide-treads', track: 'bounce', name: 'Wide Treads', effect: 'Increases your bale and snowdrift catch width by 15%.', price: 70, rank: 2 },
@@ -32,9 +32,9 @@ export const modulesCatalog: readonly EquipmentModule[] = [
   { id: 'bellows-heels', track: 'bounce', name: 'Bellows Heels', effect: 'Rebound 8% faster off bales and snowdrifts.', price: 160, rank: 3, requires: 'wide-treads' },
   { id: 'landing-silk', track: 'bounce', name: 'Landing Silk', effect: 'Cuts guided landing error by up to 30% with Flare Tabs.', price: 160, rank: 3, requires: 'flare-tabs' },
 
-  { id: 'silver-assay', track: 'magnet', name: 'Silver Assay', effect: 'Silver pickups pay 1 extra stamp.', price: 80, rank: 2 },
-  { id: 'parcel-hook', track: 'magnet', name: 'Parcel Hook', effect: 'Catch silver and gold stamps 2 m farther away.', price: 85, rank: 2 },
-  { id: 'gold-foil', track: 'magnet', name: 'Gold Foil', effect: 'Gold pickups pay 2 extra stamps.', price: 170, rank: 3, requires: 'silver-assay' },
+  { id: 'silver-assay', track: 'magnet', name: 'Silver Assay', effect: 'Cranberry drumsticks pay 1 extra stamp.', price: 80, rank: 2 },
+  { id: 'parcel-hook', track: 'magnet', name: 'Parcel Hook', effect: 'Catch cranberry and honey-gold drumsticks 2 m farther away.', price: 85, rank: 2 },
+  { id: 'gold-foil', track: 'magnet', name: 'Gold Foil', effect: 'Honey-gold drumsticks pay 2 extra stamps.', price: 170, rank: 3, requires: 'silver-assay' },
   { id: 'ring-receipt', track: 'magnet', name: 'Ring Receipt', effect: 'The first express ring of each flight pays 2 extra stamps.', price: 180, rank: 3, requires: 'parcel-hook' },
 ];
 

@@ -2,6 +2,7 @@ import check from 'lucide-static/icons/check.svg?raw';
 import ticket from 'lucide-static/icons/tickets-plane.svg?raw';
 import { canStartTour, ownsScarf, savePilot, scarfCatalog, startNewTour, wearScarf, type Pilot, type ScarfId } from './pilot';
 import { scarfProof } from './scarf-art';
+import { pickPart } from './workshop-motion';
 import './flight-club.css';
 
 export function clubPanels(coin: string) {
@@ -33,10 +34,11 @@ export function clubPanels(coin: string) {
   };
 }
 
-export function createFlightClub(container: HTMLElement, pilot: Pilot, coin: string, onPurchase: () => void, onTour: () => void) {
+export function createFlightClub(container: HTMLElement, pilot: Pilot, coin: string, onPurchase: (button: HTMLElement) => void, onTour: () => void) {
   const get = <T extends HTMLElement = HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
   const choices = scarfCatalog.map(scarf => ({ scarf, button: get<HTMLButtonElement>(`[data-scarf="${scarf.id}"]`) }));
   const wear = get<HTMLButtonElement>('#club-wear');
+  const ticket = get('#wk-club-ticket');
   const newTour = get<HTMLButtonElement>('#club-tour-open');
   const confirm = get<HTMLDialogElement>('#club-confirm');
   const announcement = get('#wk-update');
@@ -67,14 +69,19 @@ export function createFlightClub(container: HTMLElement, pilot: Pilot, coin: str
     newTour.disabled = !canStartTour(pilot);
   }
   for (const { scarf, button } of choices) {
-    button.addEventListener('click', () => { selected = scarf.id; render(); });
+    button.addEventListener('click', () => {
+      if (selected === scarf.id) return;
+      selected = scarf.id;
+      render();
+      pickPart(button, ticket);
+    });
   }
   wear.addEventListener('click', () => {
     if (wear.disabled || !wearScarf(pilot, selected)) return;
     savePilot(pilot);
-    onPurchase();
-    render();
-    choices.find(c => c.scarf.id === selected)!.button.focus({ preventScroll: true });
+    const choice = choices.find(c => c.scarf.id === selected)!;
+    onPurchase(choice.button);
+    choice.button.focus({ preventScroll: true });
     announcement.textContent = `Wearing ${get('#club-title').textContent}. ${pilot.stamps} stamps left.`;
   });
   newTour.addEventListener('click', () => {

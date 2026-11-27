@@ -1,8 +1,11 @@
 import { modulesCatalog, type ModuleId } from './equipment.ts';
+import { FULL_JOURNEY, scoreLanding } from './stage.ts';
 
 export const upgradeTracks = ['spring', 'wing', 'bounce', 'magnet'] as const;
 export type UpgradeTrack = typeof upgradeTracks[number];
-export type RouteId = 'stage-one' | 'stage-two';
+const campaignRouteIds = ['stage-one', 'stage-two', 'stage-three'] as const;
+const routeIds = [...campaignRouteIds, 'full-journey'] as const;
+export type RouteId = typeof routeIds[number];
 
 export const scarfCatalog = [
   { id: 'airmail', name: 'County Teal', price: 0 },
@@ -13,11 +16,23 @@ export const scarfCatalog = [
 export type ScarfId = typeof scarfCatalog[number]['id'];
 type PaidScarfId = Exclude<ScarfId, 'airmail'>;
 
+interface RouteBests {
+  flightSeconds: number | null;
+  flapsUsed: number | null;
+}
+
 export interface Pilot {
   best: number;
   stageOneBestScore: number;
   stageTwoBest: number;
   stageTwoBestScore: number;
+  stageThreeBest: number;
+  stageThreeBestScore: number;
+  fullJourneyBest: number;
+  fullJourneyBestScore: number;
+  fullJourneyCompleted: boolean;
+  routeBests: Partial<Record<RouteId, RouteBests>>;
+  routesCompleted: number;
   selectedRoute: RouteId;
   stamps: number;
   ranks: Record<UpgradeTrack, number>;
@@ -29,18 +44,82 @@ export interface Pilot {
   tours: number;
 }
 
+const routeRecordKeys = {
+  'stage-one': { distance: 'best', score: 'stageOneBestScore' },
+  'stage-two': { distance: 'stageTwoBest', score: 'stageTwoBestScore' },
+  'stage-three': { distance: 'stageThreeBest', score: 'stageThreeBestScore' },
+  'full-journey': { distance: 'fullJourneyBest', score: 'fullJourneyBestScore' },
+} as const satisfies Record<RouteId, { distance: keyof Pilot; score: keyof Pilot }>;
+
+export function getRouteRecord(pilot: Pilot, route: RouteId): { distance: number; score: number } {
+  const { distance, score } = routeRecordKeys[route];
+  return { distance: pilot[distance], score: pilot[score] };
+}
+
+export function getRouteBests(pilot: Pilot, route: RouteId): RouteBests {
+  const { flightSeconds = null, flapsUsed = null } = pilot.routeBests[route] ?? {};
+  return { flightSeconds, flapsUsed };
+}
+
+export function isRouteUnlocked(pilot: Pilot, route: RouteId): boolean {
+  const index = routeIds.indexOf(route);
+  return index >= 0 && index <= pilot.routesCompleted;
+}
+
+export function isRouteComplete(pilot: Pilot, route: RouteId): boolean {
+  if (!isRouteUnlocked(pilot, route)) return false;
+  return route === 'full-journey' ? pilot.fullJourneyCompleted : routeIds.indexOf(route) < pilot.routesCompleted;
+}
+
+export function recordFlight(
+  pilot: Pilot, route: RouteId, metres: number, points: number, metrics?: Partial<RouteBests>,
+): void {
+  if (!isRouteUnlocked(pilot, route)) return;
+  const { distance, score } = routeRecordKeys[route];
+  pilot[distance] = Math.max(pilot[distance], count(metres));
+  if (route === 'full-journey' && !scoreLanding(metres, FULL_JOURNEY).hit) return;
+  const landingScore = points <= 1000 ? count(points) : 0;
+  pilot[score] = Math.max(pilot[score], landingScore);
+  if (landingScore === 0) return;
+  if (route === 'full-journey') pilot.fullJourneyCompleted = true;
+  else if (!isRouteComplete(pilot, route)) pilot.routesCompleted++;
+
+  const { flightSeconds, flapsUsed } = readRouteBests(metrics);
+  if (flightSeconds === null && flapsUsed === null) return;
+  const bests = getRouteBests(pilot, route);
+  if (flightSeconds !== null && (bests.flightSeconds === null || flightSeconds < bests.flightSeconds)) {
+    bests.flightSeconds = flightSeconds;
+  }
+  if (flapsUsed !== null && (bests.flapsUsed === null || flapsUsed < bests.flapsUsed)) {
+    bests.flapsUsed = flapsUsed;
+  }
+  pilot.routeBests[route] = bests;
+}
+
 const storageKey = 'gravy-county.pilot.v2';
 const legacyKey = 'gravy-county.pilot.v1';
 const newRanks = (): Pilot['ranks'] => ({ spring: 0, wing: 0, bounce: 0, magnet: 0 });
 const newBonuses = (): Pilot['bonuses'] => ({ spring: false, wing: false, bounce: false, magnet: false });
 const fresh = (): Pilot => ({
   best: 0, stageOneBestScore: 0, stageTwoBest: 0, stageTwoBestScore: 0,
-  selectedRoute: 'stage-two', stamps: 0, ranks: newRanks(), bonuses: newBonuses(), modules: [], sound: false,
+  stageThreeBest: 0, stageThreeBestScore: 0, routeBests: {}, routesCompleted: 0,
+  fullJourneyBest: 0, fullJourneyBestScore: 0, fullJourneyCompleted: false,
+  selectedRoute: 'stage-one', stamps: 0, ranks: newRanks(), bonuses: newBonuses(), modules: [], sound: false,
   scarves: [], scarf: 'airmail', tours: 0,
 });
 
 function count(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+}
+
+function readRouteBests(value: unknown): RouteBests {
+  const { flightSeconds, flapsUsed } = (value ?? {}) as Partial<RouteBests>;
+  return {
+    flightSeconds: typeof flightSeconds === 'number' && Number.isFinite(flightSeconds) && flightSeconds > 0
+      ? flightSeconds : null,
+    flapsUsed: typeof flapsUsed === 'number' && Number.isSafeInteger(flapsUsed) && flapsUsed >= 0
+      ? flapsUsed : null,
+  };
 }
 
 function isPaidScarf(value: unknown): value is PaidScarfId {
@@ -86,14 +165,22 @@ export function startNewTour(pilot: Pilot): boolean {
   pilot.modules = [];
   pilot.stamps = 0;
   pilot.tours = Math.min(Number.MAX_SAFE_INTEGER, pilot.tours + 1);
+  pilot.routesCompleted = 0;
+  pilot.fullJourneyCompleted = false;
   pilot.selectedRoute = 'stage-one';
   return true;
 }
 
 export function resetPilot(pilot: Pilot, clearBestScores = false): void {
-  const { best, stageOneBestScore, stageTwoBest, stageTwoBestScore, sound } = pilot;
-  const records = clearBestScores ? {} : { best, stageOneBestScore, stageTwoBest, stageTwoBestScore };
-  Object.assign(pilot, fresh(), records, { selectedRoute: 'stage-one', sound });
+  const {
+    best, stageOneBestScore, stageTwoBest, stageTwoBestScore, stageThreeBest, stageThreeBestScore,
+    fullJourneyBest, fullJourneyBestScore, routeBests, sound,
+  } = pilot;
+  const records = clearBestScores ? {} : {
+    best, stageOneBestScore, stageTwoBest, stageTwoBestScore, stageThreeBest, stageThreeBestScore,
+    fullJourneyBest, fullJourneyBestScore, routeBests,
+  };
+  Object.assign(pilot, fresh(), records, { sound });
 }
 
 function readProfile(key: string): Record<string, unknown> | undefined {
@@ -108,6 +195,7 @@ export function loadPilot(): Pilot {
   if (saved) {
     const storedRanks = saved.ranks as Partial<Record<UpgradeTrack, unknown>> | undefined;
     const storedBonuses = saved.bonuses as Partial<Record<UpgradeTrack, unknown>> | undefined;
+    const storedRouteBests = saved.routeBests as Partial<Record<RouteId, unknown>> | undefined;
     const ranks = newRanks();
     const bonuses = newBonuses();
     for (const id of upgradeTracks) {
@@ -115,13 +203,37 @@ export function loadPilot(): Pilot {
       bonuses[id] = ranks[id] > 0 && storedBonuses?.[id] === true;
     }
     const scarves = Array.isArray(saved.scarves) ? [...new Set(saved.scarves.filter(isPaidScarf))] : [];
-    return {
+    const pilot: Pilot = {
       best: count(saved.best), stageOneBestScore: Math.min(1000, count(saved.stageOneBestScore)),
       stageTwoBest: count(saved.stageTwoBest), stageTwoBestScore: Math.min(1000, count(saved.stageTwoBestScore)),
-      selectedRoute: saved.selectedRoute === 'stage-one' ? 'stage-one' : 'stage-two',
+      stageThreeBest: count(saved.stageThreeBest), stageThreeBestScore: Math.min(1000, count(saved.stageThreeBestScore)),
+      fullJourneyBest: count(saved.fullJourneyBest), fullJourneyBestScore: Math.min(1000, count(saved.fullJourneyBestScore)),
+      fullJourneyCompleted: false,
+      routeBests: {}, routesCompleted: 0, selectedRoute: 'stage-one',
       stamps: count(saved.stamps), ranks, bonuses, modules: installedModules(saved.modules, ranks), sound: saved.sound === true,
       scarves, scarf: scarves.find(id => id === saved.scarf) ?? 'airmail', tours: count(saved.tours),
     };
+    for (const route of routeIds) {
+      const bests = readRouteBests(storedRouteBests?.[route]);
+      if (bests.flightSeconds !== null || bests.flapsUsed !== null) pilot.routeBests[route] = bests;
+    }
+    const needsProgressMigration = !Object.hasOwn(saved, 'routesCompleted');
+    if (needsProgressMigration) {
+      for (const route of campaignRouteIds) {
+        const score = count(saved[routeRecordKeys[route].score]);
+        if (score === 0 || score > 1000) break;
+        pilot.routesCompleted++;
+      }
+    } else {
+      const progress = count(saved.routesCompleted);
+      if (progress <= campaignRouteIds.length) pilot.routesCompleted = progress;
+    }
+    pilot.fullJourneyCompleted = isRouteUnlocked(pilot, 'full-journey') && saved.fullJourneyCompleted === true;
+    const selectedIndex = routeIds.findIndex(route => route === saved.selectedRoute);
+    const preferredIndex = selectedIndex === -1 ? campaignRouteIds.length - 1 : selectedIndex;
+    pilot.selectedRoute = routeIds[Math.min(preferredIndex, pilot.routesCompleted)];
+    if (needsProgressMigration) savePilot(pilot);
+    return pilot;
   }
 
   const legacy = readProfile(legacyKey);

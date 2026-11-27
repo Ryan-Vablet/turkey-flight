@@ -1,6 +1,5 @@
 import arrowUp from 'lucide-static/icons/arrow-up-from-line.svg?raw';
 import check from 'lucide-static/icons/check.svg?raw';
-import drumstick from 'lucide-static/icons/drumstick.svg?raw';
 import feather from 'lucide-static/icons/feather.svg?raw';
 import footprints from 'lucide-static/icons/footprints.svg?raw';
 import lock from 'lucide-static/icons/lock-keyhole.svg?raw';
@@ -14,6 +13,7 @@ import wrench from 'lucide-static/icons/wrench.svg?raw';
 import zap from 'lucide-static/icons/zap.svg?raw';
 import { getModuleState, installModule, modulesCatalog } from './equipment.ts';
 import { savePilot, upgradeTracks, type Pilot, type UpgradeTrack } from './pilot';
+import { pickPart, revealUnlockedPart, turnBlueprint, turnOrder } from './workshop-motion';
 import './branch-blueprint.css';
 
 const tracks = {
@@ -31,7 +31,7 @@ function stateOf(pilot: Pilot, module: Module): NodeState {
 }
 
 const glyph = (icon: string) => `<span class="wk-glyph" aria-hidden="true">${icon}</span>`;
-const coin = `<span class="wk-coin" aria-hidden="true">${drumstick}</span>`;
+const coin = `<span class="wk-coin" aria-hidden="true"></span>`;
 
 const diagrams = upgradeTracks.map(track => {
   const modules = modulesCatalog.filter(module => module.track === track);
@@ -100,9 +100,10 @@ export const branchTicketMarkup = `
     </div>
   </section>`;
 
-export function createBranchBlueprint(container: HTMLElement, pilot: Pilot, onInstall: () => void) {
+export function createBranchBlueprint(container: HTMLElement, pilot: Pilot, onInstall: (button: HTMLElement) => void) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
   const title = find('#wb-title');
+  const ticket = find('#wk-branch-ticket');
   const rank = find('#wb-rank');
   const effect = find('#wb-effect');
   const cost = find('#wb-cost');
@@ -182,11 +183,19 @@ export function createBranchBlueprint(container: HTMLElement, pilot: Pilot, onIn
   }
 
   for (const view of views) {
-    view.tab.addEventListener('click', () => selectTrack(view.track));
+    view.tab.addEventListener('click', () => {
+      if (track === view.track) return;
+      const direction = track && upgradeTracks.indexOf(view.track) < upgradeTracks.indexOf(track) ? -1 : 1;
+      selectTrack(view.track);
+      turnBlueprint(view.panel, direction);
+      turnOrder(ticket);
+    });
     for (const { module, button } of view.nodes) {
       button.addEventListener('click', () => {
+        const changed = selected[view.track] !== module;
         selected[view.track] = module;
         render();
+        if (changed) pickPart(button, ticket);
         const status = requirement.textContent || (purchase.disabled ? 'Installed.' : `${module.price} drumstick stamps to install.`);
         update.textContent = `${module.name}. ${module.effect} ${status}`;
       });
@@ -198,12 +207,17 @@ export function createBranchBlueprint(container: HTMLElement, pilot: Pilot, onIn
     const module = selected[track];
     if (!module || !installModule(pilot, module.id)) return;
     savePilot(pilot);
-    find(`[data-wb-module="${module.id}"]`).focus({ preventScroll: event.detail > 0 });
-    render();
+    const node = find(`[data-wb-module="${module.id}"]`);
+    onInstall(node);
+    node.focus({ preventScroll: event.detail > 0 });
 
     const child = modulesCatalog.find(part => part.requires === module.id && part.rank <= pilot.ranks[part.track]);
+    if (child) {
+      const next = find(`[data-wb-module="${child.id}"]`);
+      const edges = container.querySelectorAll<SVGGeometryElement>(`[data-wb-edge="${child.id}"]`);
+      revealUnlockedPart(next, Array.from(edges).find(edge => edge.getClientRects().length > 0) ?? null);
+    }
     update.textContent = `${module.name} installed. ${child ? `${child.name} unlocked. ` : ''}${pilot.stamps} ${pilot.stamps === 1 ? 'stamp' : 'stamps'} remaining.`;
-    onInstall();
   });
 
   return { render, selectTrack };

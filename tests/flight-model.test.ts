@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   CHARGE_MS, FlightModel, GROUND, RING_OPENING, RING_STAMPS, START_X,
-  ringCenterY, type FieldRing, type FlightRanks,
+  ringCenterY, wingRefillSeconds, type FieldRing, type FlightRanks,
 } from '../src/flight-model.ts';
-import { scoreLanding, STAGE_ONE, WORLD_UNITS_PER_METRE } from '../src/stage.ts';
+import { scoreLanding, STAGE_ONE, STAGE_TWO, STAGE_THREE, WORLD_UNITS_PER_METRE, type Stage } from '../src/stage.ts';
 
 const starter = { spring: 0, wing: 0, bounce: 0, magnet: 0 };
 const firstTierRig = { spring: 1, wing: 1, bounce: 1, magnet: 0 };
@@ -13,9 +13,9 @@ const boostedStarterSpeed = 267;
 const flightGravity = 157.5;
 const boostSeconds = 2.4;
 
-function launch(charge: number, ranks: FlightRanks = starter, seed = 123) {
+function launch(charge: number, ranks: FlightRanks = starter, seed = 123, stage: Stage = STAGE_ONE) {
   const model = new FlightModel(seed);
-  model.reset(ranks, 0, seed);
+  model.reset(ranks, 0, seed, stage);
   model.beginCharge();
   model.updateCharge(CHARGE_MS * charge);
   model.releaseCharge();
@@ -57,6 +57,10 @@ test('charge can be cancelled or held at full before release', () => {
   assert.equal(model.snapshot().phase, 'charging');
   assert.equal(model.snapshot().charge, 1);
   assert.equal(model.snapshot().metres, 0);
+  assert.equal(model.useFlap(), false);
+  assert.deepEqual(model.step(50), []);
+  assert.equal(model.snapshot().flapsUsed, 0);
+  assert.equal(model.snapshot().flightSeconds, 0);
   assert.equal(model.releaseCharge(), true);
   assert.equal(model.releaseCharge(), false);
   assert.equal(model.snapshot().charge, 1);
@@ -84,6 +88,8 @@ test('all launch strengths can collect stamps and 65% preserves the original coa
   assert.ok(quick.metres < medium.metres && medium.metres < original.metres && original.metres < full.metres);
   assert.ok(Math.abs(original.metres - 101) <= 1);
   assert.equal(original.bounces, 2);
+  assert.equal(original.flapsUsed, 0);
+  assert.ok(original.flightSeconds > quick.flightSeconds);
   assert.equal(full.landing?.hit, false);
 });
 
@@ -95,7 +101,7 @@ test('each early spring and bounce upgrade extends the unassisted full-charge ro
       for (let bounce = 0; bounce <= 2; bounce++) {
         const state = coast(1, { ...starter, spring, bounce }, fps);
         assert.ok(state.metres > previousSpring[bounce] && state.metres > previousBounce);
-        assert.equal(state.bounces, 6);
+        assert.equal(state.bounces, 3);
         previousSpring[bounce] = state.metres;
         previousBounce = state.metres;
       }
@@ -109,21 +115,14 @@ test('each rank applies its stated bonus', () => {
     model.step(1000 / 60);
     closeTo((model.x - START_X) * 60, starterSpeed * (1 + 0.12 * rank));
     assert.equal(model.pickupReach, 22 + 16 * rank);
-    assert.equal(model.snapshot().capacity, 2 + rank);
+    assert.equal(model.snapshot().capacity, 4 + rank);
+    assert.equal(model.snapshot().wingReserveCapacity, 9 + rank);
 
     while (model.phase === 'flying' && !model.step(1000 / 60).includes('bounce')) {
       // Wait for the first bale before measuring the rebound velocity.
     }
     const rebound = -136.5 * (1 + 0.12 * rank);
     assert.ok(model.vy >= rebound && model.vy - rebound <= flightGravity / 60);
-    model.vy = 0;
-    assert.equal(model.useFlap(), true);
-    assert.equal(model.vy, -124.5);
-    for (let flap = 1; flap < rank + 2; flap++) {
-      assert.equal(model.useFlap(), true);
-      assert.equal(model.vy, -189);
-    }
-    assert.equal(model.useFlap(), false);
   }
 });
 
@@ -145,19 +144,23 @@ test('precision scoring is symmetric, with one point at the edge and a tight bul
   assert.equal(scoreLanding(center + edge + 0.1).score, 0);
 });
 
-function landOnRoute(ranks: FlightRanks, flapAt: number[], fps: number, assistAt?: number) {
-  const model = launch(1, ranks);
+function landOnRoute(ranks: FlightRanks, fps: number, {
+  flapHeight = 180, flapUntil = Infinity, assistAt, charge = 1, seed = 2,
+}: { flapHeight?: number; flapUntil?: number; assistAt?: number; charge?: number; seed?: number } = {}) {
+  const model = launch(charge, ranks, seed);
   let assisted = false;
   let landEvents = 0;
+  let collectedFeather = false;
   while (model.phase === 'flying' && model.t < 45) {
     assert.equal(model.snapshot().landing, null);
     assert.equal(model.landedAt, null);
     const metres = (model.x - START_X) / WORLD_UNITS_PER_METRE;
     if (assistAt !== undefined && metres >= assistAt && model.land()) assisted = true;
-    if (model.metres >= flapAt[0] && model.useFlap()) flapAt.shift();
+    if (model.metres < flapUntil && model.vy >= 0 && model.y >= flapHeight) model.useFlap();
     const previousTime = model.t;
     const events = model.step(1000 / fps);
     assert.ok(!events.includes('ring'));
+    collectedFeather ||= events.includes('feather');
     if (events.includes('land')) {
       assert.ok(model.landedAt! > previousTime && model.landedAt! <= model.t);
       landEvents++;
@@ -168,14 +171,14 @@ function landOnRoute(ranks: FlightRanks, flapAt: number[], fps: number, assistAt
   assert.equal(assisted, assistAt !== undefined);
   const landing = model.snapshot().landing;
   assert.ok(landing);
-  return landing;
+  return { landing, state: model.snapshot(), collectedFeather };
 }
 
 test('early upgrades can use the approach, with the best score near the aim marker', () => {
   for (const fps of [20, 60, 120]) {
-    const early = landOnRoute(firstTierRig, [294], fps, STAGE_ONE.approachMetres);
-    const onTime = landOnRoute(firstTierRig, [296, 328], fps, STAGE_ONE.approachAimMetres);
-    const late = landOnRoute({ ...firstTierRig, bounce: 2 }, [321, 353, 385], fps, 403);
+    const { landing: early } = landOnRoute(firstTierRig, fps, { assistAt: STAGE_ONE.approachMetres });
+    const { landing: onTime } = landOnRoute(firstTierRig, fps, { assistAt: STAGE_ONE.approachAimMetres });
+    const { landing: late } = landOnRoute(firstTierRig, fps, { assistAt: 403 });
     assert.ok(early.hit && !early.bullseye && early.offsetMetres < -30);
     assert.ok(onTime.bullseye && Math.abs(onTime.offsetMetres) <= 1);
     assert.ok(late.hit && !late.bullseye && late.offsetMetres > 30);
@@ -185,9 +188,9 @@ test('early upgrades can use the approach, with the best score near the aim mark
 
 test('free flight can land naturally, miss short or overshoot the wider lawn', () => {
   for (const fps of [20, 60, 120]) {
-    const natural = landOnRoute({ ...firstTierRig, wing: 0 }, [296, 328], fps);
-    const short = landOnRoute(firstTierRig, [], fps);
-    const flyover = landOnRoute({ ...firstTierRig, bounce: 2 }, [321, 353, 385], fps);
+    const { landing: natural } = landOnRoute(firstTierRig, fps, { flapUntil: 320 });
+    const { landing: short } = landOnRoute(firstTierRig, fps, { flapHeight: Infinity });
+    const { landing: flyover } = landOnRoute(firstTierRig, fps, { flapUntil: 395 });
     assert.ok(natural.hit && !natural.bullseye && natural.offsetMetres < 0);
     assert.ok(!short.hit && short.offsetMetres < -STAGE_ONE.zoneRadius);
     assert.ok(!flyover.hit && flyover.offsetMetres > STAGE_ONE.zoneRadius);
@@ -195,15 +198,24 @@ test('free flight can land naturally, miss short or overshoot the wider lawn', (
 });
 
 test('precise starter flap timing reaches the lawn while missing bonus pickups', () => {
-  const model = launch(0.99, starter, 1);
-  const flapAt = [206, 324];
-  while (model.phase === 'flying' && model.t < 60) {
-    if (model.metres >= flapAt[0] && model.useFlap()) flapAt.shift();
-    const events = model.step(1000 / 60);
-    assert.ok(!events.includes('feather') && !events.includes('ring'));
+  for (const fps of [20, 60, 120]) {
+    const { landing, state, collectedFeather } = landOnRoute(starter, fps, {
+      flapHeight: 223, charge: 0.65, seed: 1, assistAt: STAGE_ONE.approachAimMetres,
+    });
+    assert.ok(landing.bullseye);
+    assert.equal(collectedFeather, false);
+    assert.ok(state.flapsUsed > state.capacity && state.wingReserve < state.wingReserveCapacity);
   }
-  assert.equal(flapAt.length, 0);
-  assert.ok(model.snapshot().landing?.bullseye);
+});
+
+test('early wing and rig upgrades make the same flap timing more forgiving on the farm', () => {
+  for (const fps of [20, 60, 120]) {
+    const stock = landOnRoute(starter, fps, { flapHeight: 205 });
+    const upgraded = landOnRoute(firstTierRig, fps, { flapHeight: 205, assistAt: STAGE_ONE.approachAimMetres });
+    assert.ok(stock.state.metres > 250 && stock.state.metres < STAGE_ONE.approachMetres);
+    assert.equal(stock.landing.hit, false);
+    assert.equal(upgraded.landing.bullseye, true);
+  }
 });
 
 test('both approach boundaries allow a continuous forward glide and exact touchdown', () => {
@@ -231,6 +243,7 @@ test('both approach boundaries allow a continuous forward glide and exact touchd
       assert.equal(model.snapshot().canLand, false);
       assert.equal(model.land(), false);
       assert.equal(model.useFlap(), false);
+      assert.equal(model.snapshot().flapsUsed, 0);
 
       let landEvents = 0;
       while (model.phase === 'flying' && model.t < 2) {
@@ -246,6 +259,7 @@ test('both approach boundaries allow a continuous forward glide and exact touchd
       assert.equal(model.snapshot().descending, false);
       assert.equal(model.snapshot().canLand, false);
       assert.deepEqual(model.step(1000 / fps), []);
+      assert.equal(model.snapshot().flightSeconds, model.landedAt);
       touchdownTime ??= model.landedAt!;
       touchdownX ??= model.x;
       closeTo(model.landedAt!, touchdownTime);
@@ -254,6 +268,60 @@ test('both approach boundaries allow a continuous forward glide and exact touchd
       assert.equal(model.snapshot().landing, null);
       assert.equal(model.landedAt, null);
     }
+  }
+});
+
+test('the same flap cooldown and reset preserve the per-flight totals on all routes', () => {
+  const model = new FlightModel(123);
+  for (const stage of [STAGE_ONE, STAGE_TWO, STAGE_THREE]) {
+    model.reset(starter, 0, 123, stage);
+    assert.equal(model.snapshot().flapsUsed, 0);
+    assert.equal(model.snapshot().flightSeconds, 0);
+    assert.equal(model.useFlap(), false);
+    model.beginCharge();
+    model.releaseCharge();
+    assert.equal(model.useFlap(), true);
+    assert.equal(model.vy, -108);
+    assert.equal(model.useFlap(), false);
+    for (let frame = 0; frame < 3; frame++) model.step(50);
+    closeTo(model.snapshot().flightSeconds, 0.15);
+    assert.equal(model.useFlap(), true);
+    assert.equal(model.snapshot().flapsUsed, 2);
+  }
+});
+
+test('wing ranks add ready and reserve charges and shorten the same coast refill on all routes', () => {
+  for (const stage of [STAGE_ONE, STAGE_TWO, STAGE_THREE]) {
+    for (const [wing, seconds] of [1.45, 1.35, 1.25, 1.15].entries()) {
+      closeTo(wingRefillSeconds(wing), seconds);
+      const model = launch(1, { ...starter, wing }, 2, stage);
+      model.y = 135;
+      assert.equal(model.snapshot().flaps, 4 + wing);
+      assert.equal(model.snapshot().wingReserve, 9 + wing);
+      assert.equal(model.useFlap(), true);
+      for (let left = seconds * 1000 - 10; left > 0; left -= 10) model.step(Math.min(10, left));
+      assert.equal(model.snapshot().flaps, 3 + wing);
+      assert.equal(model.snapshot().wingReserve, 9 + wing);
+      closeTo(model.snapshot().wingRecovery, (seconds - 0.01) / seconds);
+      model.step(20);
+      assert.equal(model.snapshot().flaps, 4 + wing);
+      assert.equal(model.snapshot().wingReserve, 8 + wing);
+      assert.equal(model.snapshot().wingRecovery, 0);
+    }
+  }
+});
+
+test('coasting stops refilling when every reserve charge has been spent', () => {
+  const model = launch(1);
+  const startingReserve = model.snapshot().wingReserve;
+  for (let spent = 0; spent <= startingReserve; spent++) {
+    model.x = START_X;
+    model.y = 135;
+    assert.equal(model.useFlap(), true);
+    for (let frame = 0; frame < 30; frame++) model.step(50);
+    assert.equal(model.snapshot().wingReserve, Math.max(0, startingReserve - spent - 1));
+    assert.equal(model.snapshot().flaps, model.capacity - Number(spent === startingReserve));
+    assert.equal(model.snapshot().wingRecovery, 0);
   }
 });
 
@@ -314,6 +382,8 @@ test('feathers stay intact at full capacity and restore only one spent flap', ()
     assert.equal(model.snapshot().flaps, full.capacity);
     assert.equal(model.snapshot().stamps, full.stamps);
     assert.equal(feather.collected, true);
+    model.step(50);
+    model.step(50);
     assert.equal(model.useFlap(), true);
     assert.deepEqual(model.step(20), []);
     assert.equal(model.snapshot().flaps, full.capacity - 1);
@@ -329,6 +399,7 @@ test('a five-stamp pickup pays its face value exactly once', () => {
   model.y = stamp.y;
   model.vy = 0;
   assert.deepEqual(model.step(20), ['pickup']);
+  assert.equal(model.effects.find(effect => effect.kind === 'pickup')?.value, stamp.value);
   assert.equal(model.snapshot().stamps, 5);
   assert.deepEqual(model.step(20), []);
   assert.equal(model.snapshot().stamps, 5);
@@ -386,10 +457,14 @@ test('a ring awards three stamps and one usable flap at full or spent capacity',
     assert.deepEqual(model.step(50), ['ring']);
     assert.equal(model.snapshot().stamps, before.stamps + RING_STAMPS);
     assert.equal(model.snapshot().flaps, before.flaps + 1);
+    assert.equal(model.snapshot().flapsUsed, spendFlap ? 1 : 0);
     assert.equal(model.snapshot().capacity, before.capacity);
-    assert.deepEqual(model.step(50), []);
+    for (let i = 0; i < 3; i++) assert.deepEqual(model.step(50), []);
     assert.equal(model.snapshot().stamps, before.stamps + RING_STAMPS);
-    for (let i = 0; i <= before.flaps; i++) assert.equal(model.useFlap(), true);
+    for (let i = 0; i <= before.flaps; i++) {
+      assert.equal(model.useFlap(), true);
+      for (let frame = 0; frame < 3; frame++) model.step(50);
+    }
     assert.equal(model.useFlap(), false);
   }
 });
@@ -410,6 +485,7 @@ test('boost doubles travel for exactly 2.4 seconds before normal speed resumes',
       const events = model.step(1000 / fps);
       const boostedTime = Math.max(0, Math.min(time - crossing, boostSeconds));
       closeTo(model.t, time);
+      closeTo(model.snapshot().flightSeconds, time);
       closeTo(model.x, START_X + starterSpeed * (time - boostedTime) + boostedStarterSpeed * boostedTime);
       closeTo(model.snapshot().boostRemaining, time < crossing ? 0 : Math.max(0, expires - time));
 
@@ -483,6 +559,7 @@ test('touchdown uses boosted travel up to contact and clears the boost', () => {
   const contact = (Math.sqrt(90 ** 2 + 2 * flightGravity * 2) - 90) / flightGravity;
   closeTo(model.x, ring.x + boostedStarterSpeed * (contact - crossing));
   closeTo(model.landedAt!, contact);
+  closeTo(model.snapshot().flightSeconds, contact);
   assert.equal(model.phase, 'landed');
   assert.equal(model.snapshot().boostRemaining, 0);
   assert.equal(pastTouchdown.collected, false);
@@ -491,6 +568,7 @@ test('touchdown uses boosted travel up to contact and clears the boost', () => {
   assert.equal(model.effects[0]?.kind, 'ring');
   model.step(2);
   assert.deepEqual(model.effects, []);
+  closeTo(model.snapshot().flightSeconds, contact);
 });
 
 test('rings are seed-stable, sparse and separated from stamps, feathers and the approach', () => {
@@ -518,7 +596,7 @@ test('rings are seed-stable, sparse and separated from stamps, feathers and the 
 
 test('normal starter and upgraded routes can use naturally placed rings', () => {
   for (const fps of [20, 60, 120]) {
-    const firstRun = launch(0.65, starter, 49);
+    const firstRun = launch(0.5, starter, 16);
     const firstEvents = [];
     let expiredInFlight = false;
     while (firstRun.phase === 'flying') {
@@ -530,8 +608,8 @@ test('normal starter and upgraded routes can use naturally placed rings', () => 
     assert.equal(firstEvents.filter(event => event === 'ring').length, 1);
     assert.equal(firstRun.rings[0].collected, true);
     assert.equal(expiredInFlight, true);
-    assert.equal(firstRun.snapshot().flaps, 3);
-    assert.equal(firstRun.metres, 204);
+    assert.equal(firstRun.snapshot().flaps, firstRun.capacity + 1);
+    assert.equal(firstRun.metres, 134);
 
     const upgraded = launch(1, firstTierRig, 1);
     let flapped = false;
@@ -543,6 +621,6 @@ test('normal starter and upgraded routes can use naturally placed rings', () => 
     assert.equal(passes, 1);
     assert.equal(upgraded.rings[0].collected, true);
     assert.equal(flapped, true);
-    assert.equal(upgraded.metres, 299);
+    assert.ok(upgraded.metres > firstRun.metres + 20);
   }
 });

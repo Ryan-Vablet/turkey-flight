@@ -29,6 +29,10 @@ import duck from 'lucide-static/icons/chevrons-down.svg?raw';
 import brake from 'lucide-static/icons/chevrons-left.svg?raw';
 import surge from 'lucide-static/icons/chevrons-right.svg?raw';
 import tracks from 'lucide-static/icons/footprints.svg?raw';
+import party from 'lucide-static/icons/party-popper.svg?raw';
+import city from 'lucide-static/icons/building-2.svg?raw';
+import river from 'lucide-static/icons/waves.svg?raw';
+import timer from 'lucide-static/icons/timer.svg?raw';
 
-const icons = { mail, book, flag, feather, drumstick, wrench, hand, maximize, minimize, trophy, arrow, launch, sound, mute, pause, close, home, replay, apple, mill, target, wind, snow, leaf, trees, bell, gift, duck, brake, surge, tracks };
+const icons = { mail, book, flag, feather, drumstick, wrench, hand, maximize, minimize, trophy, arrow, launch, sound, mute, pause, close, home, replay, apple, mill, target, wind, snow, leaf, trees, bell, gift, duck, brake, surge, tracks, party, city, river, timer };
 export const icon = (name: keyof typeof icons) => '<span class="icon" aria-hidden="true">' + icons[name] + '</span>';

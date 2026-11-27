@@ -1,5 +1,6 @@
-import { scoreLanding, STAGE_ONE, STAGE_X_ORIGIN, WORLD_UNITS_PER_METRE, type LandingResult, type Stage } from './stage.ts';
-import { gateCrossing } from './winter-gates.ts';
+import { JOURNEY_CHECKPOINT_METRES, scoreLanding, STAGE_ONE, STAGE_TWO, STAGE_X_ORIGIN, WORLD_UNITS_PER_METRE, type LandingResult, type Stage } from './stage.ts';
+import { cityHazardContact } from './city-hazards.ts';
+import { gateCrossing, gatesForStage } from './winter-gates.ts';
 import { WinterTraffic } from './winter-traffic.ts';
 import type { ModuleId } from './equipment.ts';
 import type { UpgradeTrack } from './pilot.ts';
@@ -19,6 +20,8 @@ export interface FlightSnapshot {
   phase: FlightPhase;
   metres: number;
   flaps: number;
+  flapsUsed: number;
+  flightSeconds: number;
   capacity: number;
   wingRecovery: number;
   wingReserve: number;
@@ -52,10 +55,11 @@ export interface FieldRing extends FieldPickup {
 }
 
 export interface FlightEffect {
+  value?: FieldStamp['value'];
   x: number;
   y: number;
   time: number;
-  kind: 'bounce' | 'pickup' | 'feather' | 'ring' | 'snowball' | 'poop' | 'gate';
+  kind: 'bounce' | 'pickup' | 'feather' | 'ring' | 'snowball' | 'poop' | 'gate' | 'balloon' | 'steam';
 }
 
 export interface HayBale {
@@ -91,43 +95,33 @@ const CEILING = 35;
 const FOOT = 19;
 // Scaling velocity linearly and acceleration quadratically keeps the launch and bounce arcs on the hay route.
 const GRAVITY = 70 * FLIGHT_PACE ** 2;
-const MIN_FLAP_LIFT = 83 * FLIGHT_PACE;
-const MAX_FLAP_LIFT = 126 * FLIGHT_PACE;
-const FLAP_IMPULSE = 80 * FLIGHT_PACE;
 const BALE_REACH = 38;
 const BALE_TOP = GROUND - 30;
-const FIRST_BALES = [349, 576, 863, 1050, 1305];
+// The wider gap after the third bale gives pilots a reason to use their wings.
+const FIRST_BALES = [349, 576, 863, 1126, 1305];
 const BALE_GAPS = [242, 308, 196, 268, 330];
 const FIRST_BALE = FIRST_BALES[0];
-const WINTER_DRIFTS = [38, 294, 521, 802, 1094];
-const WINTER_FEATHERS = [
-  { metres: 158, y: 106 },
-  { metres: 437, y: 184 },
-  { metres: 713, y: 108 },
-  { metres: 995, y: 157 },
-];
-const WINTER_SPEED = 1.08 * 0.86;
-const WINTER_FLAP_LIFT = 92;
-const WINTER_RECOVERY_SECONDS = 0.74;
-const WINTER_FLAP_COOLDOWN = 0.12;
-const WINTER_BASE_WING_RESERVE = 9;
-const WINTER_GATE_WING_RESERVE = 4;
-const WINTER_BOUNCE = 0.82;
-const WINTER_DRIFT_WIDTH = 0.62;
-const WINTER_FEATHER_REACH = 24;
+const FLAP_LIFT = 108;
+const STARTING_WING_REFILL_SECONDS = 1.45;
+const WING_RANK_REFILL_REDUCTION = 0.1;
+const WINGBEAT_COOLDOWN = 0.12;
+const BASE_WING_RESERVE = 9;
+const GATE_RESERVE_REFILL = 4;
 const GATE_KNOCKDOWN = 58;
 const GATE_FALL_SPEED = 118;
 const GATE_SLOW_SECONDS = 0.42;
 const THROTTLE_ADJUSTMENT = 0.22;
-const SNOWBALL_SPEED = 0.76;
+const IMPACT_SPEED_MULTIPLIER = 0.76;
 const SNOWBALL_SECONDS = 0.78;
+const BALLOON_SLOW_SECONDS = 0.62;
+const STEAM_LIFT = 128;
 const HIT_GRACE_SECONDS = 1.1;
 const DODGE_SECONDS = 0.38;
 const DODGE_RECOVERY_SECONDS = 1.8;
-const BASE_FLAPS = 2;
+const BASE_FLAPS = 4;
 const BASE_PICKUP_REACH = 22;
-const WINTER_OPENING_METRES = 90;
-const WINTER_EXTRA_STAMP_SPACING = 26;
+const LONG_ROUTE_OPENING_METRES = 90;
+const LONG_ROUTE_EXTRA_STAMP_SPACING = 26;
 const EFFECT_LIFETIME = 0.5;
 const RING_EFFECT_LIFETIME = 0.68;
 const RING_PICKUP_CLEARANCE = 60;
@@ -136,15 +130,59 @@ const RING_SLOTS = [
   { start: 132, end: 168, height: 73 },
   { start: 234, end: 275, height: 73 },
 ] as const;
-const WINTER_RING_SLOTS = [
-  { start: 113, end: 140, height: 89 },
-  { start: 248, end: 273, height: 124 },
-  { start: 364, end: 389, height: 108 },
-  { start: 573, end: 601, height: 87 },
-  { start: 776, end: 798, height: 132 },
-  { start: 950, end: 977, height: 97 },
-  { start: 1124, end: 1149, height: 115 },
-] as const;
+interface ObstacleCourse {
+  bounceWidth: number;
+  bounceMetres: readonly number[];
+  feathers: readonly { metres: number; y: number }[];
+  ringSlots: readonly { start: number; end: number; height: number }[];
+}
+
+const OBSTACLE_COURSES: Record<'stage-two' | 'stage-three', ObstacleCourse> = {
+  'stage-two': {
+    bounceWidth: 0.62,
+    bounceMetres: [38, 294, 521, 802, 1094],
+    feathers: [
+      { metres: 158, y: 106 }, { metres: 437, y: 184 },
+      { metres: 713, y: 108 }, { metres: 995, y: 157 },
+    ],
+    ringSlots: [
+      { start: 113, end: 140, height: 89 },
+      { start: 248, end: 273, height: 124 },
+      { start: 364, end: 389, height: 108 },
+      { start: 573, end: 601, height: 87 },
+      { start: 776, end: 798, height: 132 },
+      { start: 950, end: 977, height: 97 },
+      { start: 1124, end: 1149, height: 115 },
+    ],
+  },
+  'stage-three': {
+    bounceWidth: 0.78,
+    bounceMetres: [42, 355, 660, 912, 1218, 1480, 1644],
+    feathers: [
+      { metres: 133, y: 150 }, { metres: 448, y: 173 }, { metres: 748, y: 92 },
+      { metres: 1056, y: 170 }, { metres: 1350, y: 115 }, { metres: 1625, y: 97 },
+    ],
+    ringSlots: [
+      { start: 222, end: 249, height: 127 },
+      { start: 525, end: 551, height: 112 },
+      { start: 625, end: 647, height: 93 },
+      { start: 830, end: 853, height: 144 },
+      { start: 1137, end: 1157, height: 137 },
+      { start: 1243, end: 1267, height: 123 },
+      { start: 1434, end: 1459, height: 114 },
+      { start: 1526, end: 1549, height: 104 },
+    ],
+  },
+};
+const winterLeg = { course: OBSTACLE_COURSES['stage-two'], offsetMetres: 0 };
+const cityLeg = { course: OBSTACLE_COURSES['stage-three'], offsetMetres: 0 };
+const COURSE_LEGS: Record<Stage['id'], readonly { course: ObstacleCourse; offsetMetres: number }[]> = {
+  'stage-one': [],
+  'stage-two': [winterLeg],
+  'stage-three': [cityLeg],
+  'full-journey': [winterLeg, { ...cityLeg, offsetMetres: JOURNEY_CHECKPOINT_METRES }],
+};
+const JOURNEY_CITY_OFFSET = JOURNEY_CHECKPOINT_METRES * WORLD_UNITS_PER_METRE;
 const BALE_APPROACH_CLEARANCE = 16;
 const TOUCHDOWN_Y = GROUND - FOOT;
 
@@ -156,6 +194,10 @@ function worldX(metres: number) {
 
 export function ringCenterY(ring: FieldRing, t: number) {
   return ring.y + 20 * Math.sin(t * FLIGHT_PACE * 2.4 + ring.phase);
+}
+
+export function wingRefillSeconds(wingRank: number) {
+  return STARTING_WING_REFILL_SECONDS - WING_RANK_REFILL_REDUCTION * wingRank;
 }
 
 function fieldRandom(seed: number) {
@@ -188,6 +230,7 @@ export class FlightModel {
   private vx = 0;
   private throttle: FlightThrottle = 0;
   private flaps = BASE_FLAPS;
+  private flapsUsed = 0;
   private wingReserve = 0;
   private wingRecoverySeconds = 0;
   private wingRecoveryAllowedAt = 0;
@@ -226,7 +269,7 @@ export class FlightModel {
   }
 
   get capacity() {
-    return BASE_FLAPS + this.ranks.wing + (this.isWinter ? 2 : 0);
+    return BASE_FLAPS + this.ranks.wing;
   }
 
   get pickupReach() {
@@ -238,8 +281,7 @@ export class FlightModel {
   }
 
   private get featherReach() {
-    const base = this.isWinter ? WINTER_FEATHER_REACH : BASE_PICKUP_REACH;
-    return base + (this.modules.has('feather-comb') ? 12 : 0);
+    return BASE_PICKUP_REACH + (this.modules.has('feather-comb') ? 12 : 0);
   }
 
   private get maxPickupReach() {
@@ -283,7 +325,7 @@ export class FlightModel {
     return Math.max(this.x, target);
   }
 
-  private get isWinter() { return this.stage.id === 'stage-two'; }
+  private get obstacleLegs() { return COURSE_LEGS[this.stage.id]; }
 
   private get throttleSpeed() {
     const gearBonus = this.throttle === 1 && this.modules.has('surge-gear') ? 0.10 : 0;
@@ -300,7 +342,7 @@ export class FlightModel {
 
   private get routeEndX() { return worldX(this.stage.destinationMetres + this.stage.zoneRadius); }
 
-  private get wingReserveCapacity() { return this.isWinter ? WINTER_BASE_WING_RESERVE + this.ranks.wing : 0; }
+  private get wingReserveCapacity() { return BASE_WING_RESERVE + this.ranks.wing; }
 
   private get springMultiplier() {
     return 1 + 0.12 * this.ranks.spring;
@@ -311,7 +353,7 @@ export class FlightModel {
   }
 
   private get reboundSpacing() {
-    const hotSpacing = this.modules.has('hot-release') && !this.isWinter ? 1.06 : 1;
+    const hotSpacing = this.modules.has('hot-release') ? 1.06 : 1;
     return this.springMultiplier * this.bounceMultiplier * hotSpacing;
   }
 
@@ -321,8 +363,10 @@ export class FlightModel {
       phase: this.phase,
       metres: this.metres,
       flaps: this.flaps,
+      flapsUsed: this.flapsUsed,
+      flightSeconds: this.touchdownTime ?? this.t,
       capacity: this.capacity,
-      wingRecovery: wingReserve ? this.wingRecoverySeconds / WINTER_RECOVERY_SECONDS : 0,
+      wingRecovery: wingReserve ? this.wingRecoverySeconds / wingRefillSeconds(this.ranks.wing) : 0,
       wingReserve,
       wingReserveCapacity: this.wingReserveCapacity,
       throttle: this.throttle,
@@ -397,21 +441,20 @@ export class FlightModel {
     const lift = 108 + power * (power < 0 ? 46 : 10);
     const hotRelease = this.charge >= 0.9 && this.modules.has('hot-release') ? 1.08 : 1;
     return {
-      x: horizontal * FLIGHT_PACE * this.springMultiplier * (this.isWinter ? WINTER_SPEED : 1) * hotRelease,
+      x: horizontal * FLIGHT_PACE * this.springMultiplier * hotRelease,
       y: -lift * FLIGHT_PACE,
     };
   }
 
   useFlap() {
     if (this.phase !== 'flying' || this.descending) return false;
-    if (this.isWinter) {
-      // Repeated input interrupts the coast even when all flight charges are spent.
-      this.wingRecoverySeconds = 0;
-      if (!this.flaps || this.t < this.nextWingbeatAt) return false;
-      this.nextWingbeatAt = this.t + WINTER_FLAP_COOLDOWN;
-    } else if (!this.flaps) return false;
+    // Repeated input interrupts the coast even when all flight charges are spent.
+    this.wingRecoverySeconds = 0;
+    if (!this.flaps || this.t < this.nextWingbeatAt) return false;
+    this.nextWingbeatAt = this.t + WINGBEAT_COOLDOWN;
     this.flaps--;
-    this.vy = this.isWinter ? -WINTER_FLAP_LIFT : Math.max(-MAX_FLAP_LIFT, Math.min(-MIN_FLAP_LIFT, this.vy - FLAP_IMPULSE));
+    this.flapsUsed++;
+    this.vy = -FLAP_LIFT;
     this.flap = 1;
     return true;
   }
@@ -423,7 +466,7 @@ export class FlightModel {
   }
 
   dodge() {
-    if (!this.isWinter || this.phase !== 'flying' || this.descending || this.x >= this.approachX || this.dodgeCooldown > 0) return false;
+    if (this.phase !== 'flying' || this.descending || this.x >= this.approachX || this.dodgeCooldown > 0) return false;
     this.dodgeUntil = this.t + DODGE_SECONDS + (this.modules.has('long-tuck') ? 0.16 : 0);
     this.dodgeRecoveryUntil = this.t + DODGE_RECOVERY_SECONDS - (this.modules.has('quick-tuck') ? 0.45 : 0);
     const diveSpeed = Math.min(148, Math.max(58, (TOUCHDOWN_Y - this.y) * 0.86));
@@ -462,33 +505,34 @@ export class FlightModel {
   extendField(throughX: number) {
     const stretch = this.reboundSpacing;
     const baleLimit = Math.min(throughX, this.approachX);
-    while (!this.isWinter && this.lastBaleX < baleLimit) {
+    const longRoute = this.obstacleLegs.length > 0;
+    while (!longRoute && this.lastBaleX < baleLimit) {
       this.lastBaleX += BALE_GAPS[this.baleGap] * stretch;
       this.baleGap = (this.baleGap + 1) % BALE_GAPS.length;
       this.addBale(this.lastBaleX, stretch);
     }
 
     const roll = this.random;
-    const openingHigherValueChance = this.isWinter ? 0.23 : 0.20;
+    const openingHigherValueChance = longRoute ? 0.23 : 0.20;
     const pickupLimit = Math.min(throughX, this.routeEndX);
     while (this.lastPickupX < pickupLimit) {
       // Leave the opening pickups within reach while making the longer route less crowded.
-      const pastWinterOpening = this.isWinter && this.lastPickupX >= worldX(WINTER_OPENING_METRES);
+      const pastLongRouteOpening = longRoute && this.lastPickupX >= worldX(LONG_ROUTE_OPENING_METRES);
       const gap = 124 + roll() * 74 + (roll() < 0.24 ? 110 : 0);
-      const x = this.lastPickupX + gap + (pastWinterOpening ? WINTER_EXTRA_STAMP_SPACING : 0);
+      const x = this.lastPickupX + gap + (pastLongRouteOpening ? LONG_ROUTE_EXTRA_STAMP_SPACING : 0);
       this.lastPickupX = x;
       if (x > this.routeEndX) break;
       const kind = roll();
       const height = roll();
       const lastFeather = this.feathers[this.feathers.length - 1];
-      if (!this.isWinter && kind < 0.18 && x >= START_X + 230 && (!lastFeather || x - lastFeather.x >= 430)) {
+      if (!longRoute && kind < 0.18 && x >= START_X + 230 && (!lastFeather || x - lastFeather.x >= 430)) {
         const feather = { x, y: 136 + height * 82, collected: false };
         this.feathers.push(feather);
         this.pickups.push(feather);
       } else {
         const rarity = roll();
-        const fiveStampChance = pastWinterOpening ? 0.025 : 0.045;
-        const higherValueChance = pastWinterOpening ? 0.16 : openingHigherValueChance;
+        const fiveStampChance = pastLongRouteOpening ? 0.025 : 0.045;
+        const higherValueChance = pastLongRouteOpening ? 0.16 : openingHigherValueChance;
         const value = rarity < fiveStampChance ? 5 : rarity < higherValueChance ? 3 : 1;
         const stamp: FieldStamp = { x, y: 90 + height * 142, value, collected: false };
         this.stamps.push(stamp);
@@ -519,7 +563,7 @@ export class FlightModel {
     while (this.phase === 'flying' && this.t < end) {
       const boosted = this.boostRemaining > 0;
       const slowed = this.slowUntil > this.t;
-      const speed = this.throttleSpeed * (boosted ? this.ringSpeedMultiplier : 1) * (slowed ? SNOWBALL_SPEED : 1);
+      const speed = this.throttleSpeed * (boosted ? this.ringSpeedMultiplier : 1) * (slowed ? IMPACT_SPEED_MULTIPLIER : 1);
       const segmentEnd = Math.min(end, boosted ? this.boostUntil : end, slowed ? this.slowUntil : end);
       const available = segmentEnd - this.t;
       const touchdown = this.impactTime(TOUCHDOWN_Y);
@@ -532,7 +576,7 @@ export class FlightModel {
       if (contact <= travel && this.baleAt(this.x + speed * contact)) {
         this.advance(contact, speed, events);
         this.y = baleHeight;
-        this.vy = -91 * FLIGHT_PACE * this.bounceMultiplier * (this.isWinter ? WINTER_BOUNCE : 1);
+        this.vy = -91 * FLIGHT_PACE * this.bounceMultiplier;
         this.nextBale++;
         this.bounces++;
         this.effects.push({ x: this.x, y: BALE_TOP, kind: 'bounce', time: this.t });
@@ -648,19 +692,21 @@ export class FlightModel {
       this.vy = Math.max(0, this.vy);
     }
     this.t += dt;
-    if (this.isWinter && this.x <= this.routeEndX && this.wingReserve > 0 &&
+    if (this.x <= this.routeEndX && this.wingReserve > 0 &&
       this.flaps < this.capacity && this.t > this.wingRecoveryAllowedAt) {
+      const refillSeconds = wingRefillSeconds(this.ranks.wing);
       this.wingRecoverySeconds += Math.min(dt, this.t - this.wingRecoveryAllowedAt);
-      if (this.wingRecoverySeconds >= WINTER_RECOVERY_SECONDS) {
+      if (this.wingRecoverySeconds >= refillSeconds) {
         this.wingReserve--;
-        this.wingRecoverySeconds = this.wingReserve ? this.wingRecoverySeconds - WINTER_RECOVERY_SECONDS : 0;
+        this.wingRecoverySeconds = this.wingReserve ? this.wingRecoverySeconds - refillSeconds : 0;
         this.restoreFlap();
       }
     }
     this.collectPickups(previousX, previousY, events);
-    if (!this.isWinter) return;
+    const { id } = this.stage;
+    if (id === 'stage-one') return;
     if (this.x < this.approachX) {
-      const gate = gateCrossing(previousX, previousY, this.x, this.y);
+      const gate = gateCrossing(previousX, previousY, this.x, this.y, gatesForStage(this.stage));
       if (gate?.hit) {
         this.vy = Math.max(this.vy + GATE_KNOCKDOWN, GATE_FALL_SPEED);
         this.flaps = Math.max(0, this.flaps - 1);
@@ -671,22 +717,52 @@ export class FlightModel {
         events.push('gate');
       } else if (gate && (this.wingReserve < this.wingReserveCapacity || this.flaps < this.capacity)) {
         this.restoreFlap();
-        this.wingReserve = Math.min(this.wingReserveCapacity, this.wingReserve + WINTER_GATE_WING_RESERVE);
+        this.wingReserve = Math.min(this.wingReserveCapacity, this.wingReserve + GATE_RESERVE_REFILL);
         events.push('gate-clear');
       }
-      const protectedFlight = this.dodgeRemaining > 0 || this.t < this.hitGraceUntil;
-      const allowNewPass = this.x < this.approachX - 470;
-      const kind = this.winterTraffic.advance(this.t, dt, previousX, previousY, this.x, this.y, speed, protectedFlight, allowNewPass);
-      if (kind) {
-        this.hitGraceUntil = this.t + HIT_GRACE_SECONDS;
-        if (kind === 'snowball') this.slowUntil = this.t + SNOWBALL_SECONDS;
-        else this.flaps = Math.max(0, this.flaps - 1);
-        this.effects.push({ x: this.x, y: this.y, kind, time: this.t });
-        events.push(kind);
+      if (id !== 'stage-three' && this.x < worldX(STAGE_TWO.approachMetres)) {
+        this.advanceWinterTraffic(dt, previousX, previousY, speed, events);
+        return;
+      }
+      if (this.reindeer.length || this.drops.length) this.winterTraffic.clear();
+      const cityOffset = id === 'full-journey' ? JOURNEY_CITY_OFFSET : 0;
+      if (id === 'stage-three' || (id === 'full-journey' && this.x >= START_X + cityOffset)) {
+        this.advanceCityHazards(previousX, previousY, this.t - dt, cityOffset, events);
       }
     } else if (this.reindeer.length || this.drops.length || this.slowUntil || this.dodgeRecoveryUntil) {
       this.clearHazards();
     }
+  }
+
+  private advanceWinterTraffic(dt: number, previousX: number, previousY: number, speed: number, events: StepEvent[]) {
+    const protectedFlight = this.dodgeRemaining > 0 || this.t < this.hitGraceUntil;
+    const allowNewPass = this.x < worldX(STAGE_TWO.approachMetres) - 470;
+    const kind = this.winterTraffic.advance(this.t, dt, previousX, previousY, this.x, this.y, speed, protectedFlight, allowNewPass);
+    if (!kind) return;
+
+    this.hitGraceUntil = this.t + HIT_GRACE_SECONDS;
+    if (kind === 'snowball') this.slowUntil = this.t + SNOWBALL_SECONDS;
+    else this.flaps = Math.max(0, this.flaps - 1);
+    this.effects.push({ x: this.x, y: this.y, kind, time: this.t });
+    events.push(kind);
+  }
+
+  private advanceCityHazards(previousX: number, previousY: number, previousTime: number, offset: number, events: StepEvent[]) {
+    if (previousTime < this.hitGraceUntil) return;
+    const kind = cityHazardContact(previousX - offset, previousY, this.x - offset, this.y, previousTime, this.t);
+    if (!kind || (kind === 'balloon' && this.dodgeRemaining > 0)) return;
+
+    if (kind === 'balloon') {
+      this.flaps = Math.max(0, this.flaps - 1);
+      this.wingReserve = Math.max(0, this.wingReserve - 1);
+      this.wingRecoverySeconds = 0;
+      this.slowUntil = Math.max(this.slowUntil, this.t + BALLOON_SLOW_SECONDS);
+    } else {
+      this.vy = Math.min(this.vy, -STEAM_LIFT);
+    }
+    this.hitGraceUntil = this.t + HIT_GRACE_SECONDS;
+    this.effects.push({ x: this.x, y: this.y, kind, time: this.t });
+    events.push(kind);
   }
 
   private clearHazards() {
@@ -722,7 +798,7 @@ export class FlightModel {
 
       pickup.collected = true;
       const kind = isStamp ? 'pickup' : 'feather';
-      this.effects.push({ x: pickup.x, y: pickup.y, kind, time: this.t });
+      this.effects.push({ x: pickup.x, y: pickup.y, kind, time: this.t, value: isStamp ? pickup.value : undefined });
       if (isStamp) {
         const silverBonus = pickup.value === 3 && this.modules.has('silver-assay') ? 1 : 0;
         const goldBonus = pickup.value === 5 && this.modules.has('gold-foil') ? 2 : 0;
@@ -745,7 +821,7 @@ export class FlightModel {
   }
 
   private restoreFlap() {
-    if (!this.isWinter || this.flaps < this.capacity) this.flaps++;
+    if (this.flaps < this.capacity) this.flaps++;
     if (this.flaps >= this.capacity) this.wingRecoverySeconds = 0;
   }
 
@@ -759,7 +835,6 @@ export class FlightModel {
 
   private addBale(x: number, stretch: number) {
     if (x >= this.approachX) return;
-    if (this.isWinter) stretch *= WINTER_DRIFT_WIDTH;
     stretch *= this.baleWidthMultiplier;
     const halfWidth = BALE_REACH * stretch;
     // Keep the final approach bounce available without leaving hay in the glide's path.
@@ -769,7 +844,9 @@ export class FlightModel {
 
   private placeRings(seed: number) {
     const roll = fieldRandom(seed ^ 0x72494E47);
-    const slots = this.isWinter ? WINTER_RING_SLOTS : RING_SLOTS;
+    const slots = this.obstacleLegs.length ? this.obstacleLegs.flatMap(({ course, offsetMetres }) => (
+      course.ringSlots.map(({ start, end, height }) => ({ start: start + offsetMetres, end: end + offsetMetres, height }))
+    )) : RING_SLOTS;
     const lastSlot = slots[slots.length - 1];
     this.extendField(worldX(lastSlot.end) + RING_PICKUP_CLEARANCE);
     this.rings = [];
@@ -808,8 +885,16 @@ export class FlightModel {
     this.landing = null;
     this.bales = [];
     this.baleGap = 0;
-    if (this.isWinter) {
-      for (const metres of WINTER_DRIFTS) this.addBale(worldX(metres), this.reboundSpacing);
+    const legs = this.obstacleLegs;
+    if (legs.length) {
+      for (const { course, offsetMetres } of legs) {
+        for (const [index, metres] of course.bounceMetres.entries()) {
+          const x = worldX(metres);
+          const position = (index ? x : this.rigX(x)) + offsetMetres * WORLD_UNITS_PER_METRE;
+          const stretch = (index ? this.reboundSpacing : this.springMultiplier) * course.bounceWidth;
+          this.addBale(position, stretch);
+        }
+      }
     } else {
       for (const [index, x] of FIRST_BALES.entries()) {
         this.lastBaleX = this.rigX(x);
@@ -831,6 +916,7 @@ export class FlightModel {
     this.nextBale = 0;
     this.nextPickup = 0;
     this.flaps = this.capacity;
+    this.flapsUsed = 0;
     this.wingReserve = this.wingReserveCapacity;
     this.wingRecoverySeconds = 0;
     this.wingRecoveryAllowedAt = 0;
@@ -844,9 +930,11 @@ export class FlightModel {
     this.hitGraceUntil = 0;
     this.dodgeUntil = 0;
     this.dodgeRecoveryUntil = 0;
-    if (this.isWinter) {
+    if (legs.length) {
       this.extendField(worldX(this.stage.approachMetres));
-      this.feathers = WINTER_FEATHERS.map(({ metres, y }) => ({ x: worldX(metres), y, collected: false }));
+      this.feathers = legs.flatMap(({ course, offsetMetres }) => (
+        course.feathers.map(({ metres, y }) => ({ x: worldX(metres + offsetMetres), y, collected: false }))
+      ));
       this.stamps = this.stamps.filter(stamp => this.feathers.every(feather => Math.abs(stamp.x - feather.x) >= RING_PICKUP_CLEARANCE));
       this.pickups = [...this.stamps, ...this.feathers].sort((a, b) => a.x - b.x);
     }

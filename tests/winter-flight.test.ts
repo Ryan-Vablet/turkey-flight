@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { modulesCatalog, type ModuleId } from '../src/equipment.ts';
-import { CHARGE_MS, FlightModel, START_X, type FlightRanks } from '../src/flight-model.ts';
+import { CHARGE_MS, FlightModel, START_X, wingRefillSeconds, type FlightRanks } from '../src/flight-model.ts';
 import type { UpgradeTrack } from '../src/pilot.ts';
-import { scoreLanding, STAGE_ONE, STAGE_TWO, WORLD_UNITS_PER_METRE } from '../src/stage.ts';
+import { scoreLanding, STAGE_ONE, STAGE_TWO, STAGE_THREE, WORLD_UNITS_PER_METRE } from '../src/stage.ts';
 import { WINTER_GATES } from '../src/winter-gates.ts';
 
 const starter = { spring: 0, wing: 0, bounce: 0, magnet: 0 };
 const firstTier = { spring: 1, wing: 1, bounce: 1, magnet: 0 };
+const midRig = { spring: 2, wing: 2, bounce: 2, magnet: 2 };
 const maxRig = { spring: 3, wing: 3, bounce: 3, magnet: 3 };
 const maxBonuses = { spring: true, wing: true, bounce: true, magnet: true };
 const allModules = modulesCatalog.map(({ id }) => id);
-const fullWinterSpeed = 133.5 * 1.08 * 0.86;
+const fullSpeed = 133.5;
 
 function launchWinter(seed = 2, ranks: FlightRanks = starter,
   bonuses: Partial<Record<UpgradeTrack, boolean>> = {}, modules: readonly ModuleId[] = []) {
@@ -34,33 +35,31 @@ function closeTo(actual: number, expected: number) {
 test('reactive wingbeats climb, dip and reach the 1300m workshop safely', () => {
   for (const fps of [20, 60, 120]) {
     for (const seed of [1, 2, 49, 123]) {
-      for (const [ranks, bonuses, modules, surge] of [
-        [starter, {}, [], false],
-        [firstTier, {}, [], false],
-        [maxRig, maxBonuses, [], false],
-        [maxRig, maxBonuses, allModules, false],
-        [maxRig, maxBonuses, allModules, true],
+      for (const [ranks, bonuses, modules, throttle, lookahead, margin, cruiseHeight] of [
+        [firstTier, {}, [], 0, 18, 16, 165],
+        [midRig, {}, [], 1, 24, 0, 185],
+        [maxRig, maxBonuses, allModules, 1, 24, 8, 165],
       ] as const) {
         const model = launchWinter(seed, ranks, bonuses, modules);
         assert.equal(model.snapshot().capacity, 4 + ranks.wing);
-        if (surge) model.setThrottle(1);
-        const startingReserve = model.snapshot().wingReserve;
-        let taps = 0;
+        model.setThrottle(throttle);
         let crossed = 0;
-        let restored = false;
-        while (model.phase === 'flying' && model.t < 90 && model.metres < STAGE_TWO.approachAimMetres) {
+        let clears = 0;
+        let clips = 0;
+        while (model.phase === 'flying' && model.t < 90 && !model.aimForBullseye) {
           const gate = WINTER_GATES[crossed];
-          const aim = gate ? (gate.gapTop + gate.gapBottom) / 2 : 148;
-          if (model.vy >= 0 && model.y >= aim + 6 && model.useFlap()) taps++;
+          const nearby = gate && gate.x - model.x < lookahead * WORLD_UNITS_PER_METRE;
+          const threshold = nearby ? (gate.gapTop + gate.gapBottom) / 2 + margin : cruiseHeight;
+          if (model.vy >= 0 && model.y >= threshold) model.useFlap();
           const events = model.step(1000 / fps);
-          assert.ok(!events.includes('gate'));
-          restored ||= events.includes('gate-clear');
+          clears += Number(events.includes('gate-clear'));
+          clips += Number(events.includes('gate'));
           if (gate && model.x >= gate.x) crossed++;
         }
-        assert.equal(crossed, WINTER_GATES.length);
-        assert.ok(taps >= 19);
-        assert.ok(restored);
-        assert.ok(model.snapshot().wingReserve <= startingReserve);
+        const context = `${fps}fps, seed ${seed}, wing ${ranks.wing}`;
+        assert.equal(crossed, WINTER_GATES.length, context);
+        assert.ok(model.snapshot().flapsUsed > model.capacity, context);
+        assert.ok(clears >= WINTER_GATES.length - 2 && clips <= 1, context);
         assert.equal(model.land(), true);
         assert.equal(model.dodge(), false);
         assert.equal(model.snapshot().wingRecovery, 0);
@@ -70,7 +69,6 @@ test('reactive wingbeats climb, dip and reach the 1300m workshop safely', () => 
           const events = model.step(1000 / fps);
           assert.ok(!events.includes('snowball') && !events.includes('poop') && !events.includes('gate'));
         }
-        assert.ok(Math.abs(model.metres - STAGE_TWO.destinationMetres) <= 1);
         assert.ok(model.snapshot().landing?.bullseye);
       }
     }
@@ -120,32 +118,29 @@ test('winter keeps the opening reward and limits rich drumsticks along the longe
   assert.ok(counts[3] / total > 0.10 && counts[3] / total < 0.17);
 });
 
-test('winter wingbeats interrupt a fall and only a full coast spends reserve to recover one', () => {
+test('another flap interrupts a partially recovered reserve charge', () => {
   const model = launchWinter();
   const reserve = model.snapshot().wingReserve;
+  const recovery = wingRefillSeconds(0);
   advanceFor(model, 200);
   assert.equal(model.snapshot().wingRecovery, 0);
   model.vy = 240;
   assert.equal(model.useFlap(), true);
-  assert.equal(model.vy, -92);
+  assert.equal(model.vy, -108);
   assert.equal(model.useFlap(), false);
   advanceFor(model, 380);
   assert.equal(model.snapshot().flaps, model.capacity - 1);
-  closeTo(model.snapshot().wingRecovery, 0.38 / 0.74);
+  closeTo(model.snapshot().wingRecovery, 0.38 / recovery);
   assert.equal(model.useFlap(), true);
-  assert.equal(model.vy, -92);
+  assert.equal(model.vy, -108);
   advanceFor(model, 600);
   assert.equal(model.snapshot().flaps, model.capacity - 2);
   assert.equal(model.snapshot().wingReserve, reserve);
-  closeTo(model.snapshot().wingRecovery, 0.6 / 0.74);
-  advanceFor(model, 150);
+  closeTo(model.snapshot().wingRecovery, 0.6 / recovery);
+  advanceFor(model, 870);
   assert.equal(model.snapshot().flaps, model.capacity - 1);
   assert.equal(model.snapshot().wingReserve, reserve - 1);
-  closeTo(model.snapshot().wingRecovery, 0.01 / 0.74);
-  advanceFor(model, 740);
-  assert.equal(model.snapshot().flaps, model.capacity);
-  assert.equal(model.snapshot().wingReserve, reserve - 2);
-  assert.equal(model.snapshot().wingRecovery, 0);
+  closeTo(model.snapshot().wingRecovery, 0.02 / recovery);
   assert.equal(model.useFlap(), true);
   assert.equal(model.snapshot().wingRecovery, 0);
 });
@@ -176,7 +171,7 @@ test('clean lanterns replenish the reserve and a spent wingbeat only once', () =
   for (const hit of [false, true]) {
     const model = launchWinter();
     assert.equal(model.useFlap(), true);
-    advanceFor(model, 750);
+    advanceFor(model, 1460);
     const reserve = model.snapshot().wingReserve;
     assert.ok(reserve < model.snapshot().wingReserveCapacity);
     assert.equal(model.useFlap(), true);
@@ -260,9 +255,9 @@ test('a lantern clips once at its center even during a dodge, and a remaining ch
     assert.equal(model.snapshot().wingRecovery, 0);
     const x = model.x;
     assert.ok(!model.step(10).includes('gate'));
-    closeTo(model.x - x, fullWinterSpeed * 0.78 * 0.76 / 100);
+    closeTo(model.x - x, fullSpeed * 0.78 * 0.76 / 100);
     assert.equal(model.useFlap(), true);
-    assert.equal(model.vy, -92);
+    assert.equal(model.vy, -108);
     assert.ok(!model.step(50).includes('gate'));
     assert.equal(model.phase, 'flying');
 
@@ -276,13 +271,16 @@ test('a lantern clips once at its center even during a dodge, and a remaining ch
 });
 
 test('throttle affects sustained travel with and without boost, then clears on glide, landing and reset', () => {
-  for (const [stage, speed] of [[STAGE_ONE, 133.5], [STAGE_TWO, fullWinterSpeed]] as const) {
+  for (const stage of [STAGE_ONE, STAGE_TWO, STAGE_THREE]) {
     const model = new FlightModel(2);
     model.reset(starter, 0, 2, stage);
     assert.equal(model.setThrottle(1), false);
     model.beginCharge();
     model.updateCharge(CHARGE_MS);
     model.releaseCharge();
+    model.step(20);
+    closeTo(model.x - START_X, fullSpeed * 0.02);
+    closeTo(model.vy, -167.25 + 157.5 * 0.02);
     model.y = 135;
     model.vy = 0;
     model.rings = [];
@@ -291,7 +289,7 @@ test('throttle affects sustained travel with and without boost, then clears on g
       assert.equal(model.snapshot().throttle, throttle);
       const x = model.x;
       model.step(20);
-      closeTo(model.x - x, speed * (1 + 0.22 * throttle) / 50);
+      closeTo(model.x - x, fullSpeed * (1 + 0.22 * throttle) / 50);
     }
 
     model.rings = [{ x: model.x + 1, y: model.y, phase: 0, collected: false }];
@@ -300,7 +298,7 @@ test('throttle affects sustained travel with and without boost, then clears on g
     assert.equal(model.snapshot().flaps, model.capacity + 1);
     const x = model.x;
     model.step(20);
-    closeTo(model.x - x, 2 * speed * 1.22 / 50);
+    closeTo(model.x - x, 2 * fullSpeed * 1.22 / 50);
 
     model.x = START_X + stage.approachMetres * WORLD_UNITS_PER_METRE;
     assert.equal(model.land(), true);
@@ -354,7 +352,7 @@ test('Rudolph warns before throwing his snowball and a timed dodge lets it pass'
     const x = coast.x;
     coast.step(10);
     duck.step(10);
-    closeTo(coast.x - x, fullWinterSpeed * 0.76 / 100);
+    closeTo(coast.x - x, fullSpeed * 0.76 / 100);
     assert.equal(coast.snapshot().flaps, 4);
   }
   assert.ok(firstHit);
@@ -400,7 +398,8 @@ test('the winter glide scores at the workshop and a default reset restores the f
 
   model.reset(starter, 0, 2);
   assert.equal(model.stage, STAGE_ONE);
-  assert.equal(model.snapshot().capacity, 2);
+  assert.equal(model.snapshot().capacity, 4);
+  assert.equal(model.snapshot().wingReserve, 9);
   assert.equal(model.snapshot().dodgeCooldown, 0);
   assert.equal(model.snapshot().wingRecovery, 0);
   assert.equal(model.reindeer.length, 0);

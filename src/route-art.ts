@@ -1,26 +1,109 @@
 import { START_X } from './flight-model';
 import { STAGE_ONE, WORLD_UNITS_PER_METRE } from './stage';
 
-type LandmarkId = (typeof STAGE_ONE.landmarks)[number]['id'];
+import { COTTAGE_SILL_HEIGHT, paintCottage } from './cottage-art';
+import { paintAppleOrchard, paintOldMill } from './orchard-mill-art';
 
-const atlas = typeof Image === 'undefined' ? undefined : new Image();
-if (atlas) atlas.src = `${import.meta.env.BASE_URL}art/route/landmarks.webp`;
-
-// Source rectangles in the painted atlas, followed by world height and base offsets.
-const landmarks = {
-  orchard: { source: [0, 58, 354, 274], height: 101, base: 8, offset: 0 },
-  mill: { source: [355, 40, 359, 295], height: 114, base: 17, offset: 0 },
-  picnic: { source: [717, 32, 369, 303], height: 131, base: 24, offset: 32 },
-} satisfies Record<Exclude<LandmarkId, 'post'>, {
-  source: [number, number, number, number];
-  height: number;
-  base: number;
-  offset: number;
-}>;
-
-export const COTTAGE_DOOR_OFFSET = 43;
-export const COTTAGE_DOOR_RISE = 55;
+const cottageBankHeight = 25;
+export const COTTAGE_DOOR_OFFSET = 94;
+export const COTTAGE_DOOR_RISE = cottageBankHeight + COTTAGE_SILL_HEIGHT;
 export const LAWN_X = START_X + STAGE_ONE.destinationMetres * WORLD_UNITS_PER_METRE;
+
+const meadowWidth = 2172;
+const meadowHeight = 724;
+const meadowTiles = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
+
+function mendMeadow(
+  ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number,
+  width: number, height: number, sampleX: number, sampleWidth: number,
+) {
+  const patch = document.createElement('canvas');
+  patch.width = width;
+  patch.height = height;
+  const mender = patch.getContext('2d');
+  if (!mender) return;
+  const sx = image.naturalWidth / meadowWidth;
+  const sy = image.naturalHeight / meadowHeight;
+  mender.drawImage(image, sampleX * sx, y * sy, sampleWidth * sx, height * sy, 0, 0, width, height);
+
+  // Feather the borrowed hills into the adjacent painted terrain on both axes.
+  const fadeX = mender.createLinearGradient(0, 0, width, 0);
+  const fadeY = mender.createLinearGradient(0, 0, 0, height);
+  mender.globalCompositeOperation = 'destination-in';
+  for (const [fade, edge] of [[fadeX, 16 / width], [fadeY, 10 / height]] as const) {
+    fade.addColorStop(0, '#0000');
+    fade.addColorStop(edge, '#000');
+    fade.addColorStop(1 - edge, '#000');
+    fade.addColorStop(1, '#0000');
+    mender.fillStyle = fade;
+    mender.fillRect(0, 0, width, height);
+  }
+  ctx.drawImage(patch, x, y);
+}
+
+function meadowTile(image: HTMLImageElement) {
+  const cached = meadowTiles.get(image);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = meadowWidth;
+  canvas.height = meadowHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return image;
+  ctx.drawImage(image, 0, 0, meadowWidth, meadowHeight);
+  mendMeadow(ctx, image, 370, 535, 102, 67, 463, 111);
+  mendMeadow(ctx, image, 1133, 511, 217, 104, 1040, 111);
+
+  // Keep the two distant buildings planted at the scale of the hills and fence lines.
+  const fill = (data: string, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fill(new Path2D(data));
+  };
+  oval(ctx, 424, 584, 26, 2.8, '#82754440');
+  fill('M403 582L403 570L416 558L428 567L443 566L445 582Z', '#c8b285');
+  fill('M428 568L443 566L445 582L429 583Z', '#ad9870');
+  fill('M399 572L415 556L432 569L444 566L447 569L430 572L415 560L403 573Z', '#90765d');
+  fill('M409 570h3v4h-3zM420 570h4v5h-4zM415 575h4v8h-4z', '#998468');
+  oval(ctx, 1220, 601, 56, 4.2, '#8a754045');
+  fill('M1173 597L1174 577L1187 561L1208 554L1228 564L1242 579L1264 580L1272 588L1272 596Z', '#b47c57');
+  fill('M1228 565L1250 570L1264 580L1272 589L1241 586L1242 579Z', '#877659');
+  fill('M1239 583L1269 585L1272 596L1242 598Z', '#9c7052');
+  fill('M1169 578L1185 559L1207 552L1229 563L1245 579L1240 581L1226 567L1207 557L1188 563L1174 580Z', '#956a56');
+  fill('M1174 597L1243 595L1243 599L1172 601Z', '#c29469');
+  fill('M1197 580L1219 579L1219 598L1197 598Z', '#d1ac7d');
+  fill('M1200 583L1216 582L1216 596L1200 596Z', '#aa7152');
+  fill('M1201 583L1216 593L1216 596L1200 585Z M1214 582L1216 583L1200 597L1200 594Z M1204 563h7v6h-7z', '#e0b789');
+  fill('M1182 582h6v6h-6z M1226 580h6v6h-6z', '#cfaa7c');
+  meadowTiles.set(image, canvas);
+  return canvas;
+}
+
+let fieldEdge: Path2D | undefined;
+let rails: Path2D | undefined;
+let hedge: Path2D | undefined;
+function paintFieldBoundary(ctx: CanvasRenderingContext2D, cameraX: number, width: number, ground: number) {
+  const spacing = 354;
+  const scroll = cameraX * .58;
+  fieldEdge ??= new Path2D('M-1 5Q33 5 64 1Q112 -5 154 -3Q195 -1 223 3Q258 8 288 6Q332 4 355 5V23H-1Z');
+  rails ??= new Path2D('M48 -3L135 -9M48 1L135 -5M50 3l-1 -10m29 6 -1 -8m28 6v-9m29 7 1 -10');
+  hedge ??= new Path2D('M0 0q0 -3 5 -4q1 -5 7 -4q2 -5 8 -2q5 -5 10 0q5 -1 7 3q5 -2 8 2q5 -1 8 3q-12 4 -25 3Q12 2 0 0Z');
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let tile = Math.floor(scroll / spacing); tile * spacing - scroll < width; tile++) {
+    ctx.save();
+    ctx.translate(tile * spacing - scroll, ground - 10);
+    if (tile % 2) { ctx.translate(spacing, 0); ctx.scale(-1, 1); }
+    ctx.fillStyle = '#c5a263';
+    ctx.fill(fieldEdge);
+    ctx.strokeStyle = '#9d7a52';
+    ctx.lineWidth = 1.6;
+    ctx.stroke(rails);
+    ctx.translate(tile % 3 ? 147 : 212, tile % 3 ? -3 : 3);
+    ctx.fillStyle = tile % 3 ? '#a39159' : '#b38c52';
+    ctx.fill(hedge);
+    ctx.restore();
+  }
+  ctx.restore();
+}
 
 export function paintMeadow(
   ctx: CanvasRenderingContext2D, image: HTMLImageElement, width: number, ground: number, cameraX: number, sky: number,
@@ -28,6 +111,7 @@ export function paintMeadow(
   // Keep the painting proportional while giving the sky the available room.
   const imageHeight = (ground + 44) * (ground - sky) / ground;
   const tileWidth = imageHeight * (image.naturalWidth / image.naturalHeight);
+  const terrain = meadowTile(image);
   const offset = (tileWidth - width) / 2 + cameraX * 0.29;
   let tile = Math.floor(offset / tileWidth);
   let left = tile * tileWidth - offset;
@@ -38,9 +122,10 @@ export function paintMeadow(
     ctx.translate(mirrored ? left + tileWidth : left, 0);
     if (mirrored) ctx.scale(-1, 1);
     // Fractional translations can leave an antialiased seam between mirrored tiles.
-    ctx.drawImage(image, -0.65, sky, tileWidth + 1.3, imageHeight);
+    ctx.drawImage(terrain, -0.65, sky, tileWidth + 1.3, imageHeight);
     ctx.restore();
   }
+  paintFieldBoundary(ctx, cameraX, width, ground);
 }
 
 function oval(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, color: string | CanvasGradient) {
@@ -92,46 +177,49 @@ function stake(ctx: CanvasRenderingContext2D, x: number, y: number, isCenter: bo
   ctx.restore();
 }
 
-let doorway: Path2D | undefined;
-
-function paintLandmark(
-  ctx: CanvasRenderingContext2D, id: Exclude<LandmarkId, 'post'>, centre: number, width: number, ground: number,
-) {
-  if (!atlas?.complete || !atlas.naturalWidth) return false;
-  const { source, height, base, offset } = landmarks[id];
-  const [left, top, cropWidth, cropHeight] = source;
-  const spriteWidth = height * cropWidth / cropHeight;
-  const x = centre + offset - spriteWidth / 2;
-  if (x > width || x + spriteWidth < 0) return false;
-  ctx.drawImage(atlas, left, top, cropWidth, cropHeight, x, ground - base - height, spriteWidth, height);
-  return true;
+// A shallow bank rises out of the field. Its ends meet the foreground soil line.
+let bankShape: Path2D | undefined;
+function paintBank(ctx: CanvasRenderingContext2D, halfWidth: number, rise: number) {
+  bankShape ??= new Path2D('M-125 24Q-104 16 -92 11Q-75 5 -57 -1Q-32 -9 -10 -8Q11 -9 28 -5Q48 -8 73 3Q92 9 107 17L125 24Z');
+  ctx.save();
+  ctx.scale(halfWidth / 125, rise / 24);
+  const grass = ctx.createLinearGradient(0, -8, 0, 24);
+  grass.addColorStop(0, '#a6a05d');
+  grass.addColorStop(.52, '#b5a66a');
+  grass.addColorStop(1, '#c5a16c');
+  ctx.fillStyle = grass;
+  ctx.fill(bankShape);
+  ctx.restore();
 }
 
-export function paintGrannyCottage(ctx: CanvasRenderingContext2D, centre: number, width: number, ground: number) {
-  return paintLandmark(ctx, 'picnic', centre, width, ground);
+export function paintGrannyCottage(
+  ctx: CanvasRenderingContext2D, centre: number, width: number, ground: number, doorOpen = 0,
+) {
+  const doorX = centre + COTTAGE_DOOR_OFFSET;
+  if (doorX + 134 < 0 || doorX - 134 > width) return;
+  ctx.save();
+  ctx.translate(doorX, ground - cottageBankHeight);
+  paintBank(ctx, 134, cottageBankHeight + 1);
+  paintCottage(ctx, doorOpen);
+  ctx.restore();
 }
 
 export function paintRouteLandmarks(
   ctx: CanvasRenderingContext2D, cameraX: number, width: number, ground: number, doorOpen: number,
 ) {
-  if (!atlas?.complete || !atlas.naturalWidth) return;
   for (const { id, metres } of STAGE_ONE.landmarks) {
     if (id === 'post') continue;
     const centre = START_X + metres * WORLD_UNITS_PER_METRE - cameraX;
-    if (!paintLandmark(ctx, id, centre, width, ground)) continue;
-    if (id !== 'picnic' || doorOpen <= 0) continue;
-
-    // This opening follows the jamb and threshold in the painted atlas.
-    doorway ??= new Path2D('M-8.3 -33 L7.3 -33 L8 .3 L-8.3 1Z');
-    ctx.save();
-    ctx.translate(LAWN_X + COTTAGE_DOOR_OFFSET - cameraX, ground - COTTAGE_DOOR_RISE);
-    ctx.clip(doorway);
-    const room = ctx.createLinearGradient(0, -33, 0, 0);
-    room.addColorStop(0, '#221d25');
-    room.addColorStop(1, '#634238');
-    ctx.fillStyle = room;
-    ctx.fillRect(-8.5, -34, 16.7 * doorOpen, 36);
-    ctx.restore();
+    if (id === 'picnic') {
+      paintGrannyCottage(ctx, centre, width, ground, doorOpen);
+    } else if (centre + 116 >= 0 && centre - 116 <= width) {
+      ctx.save();
+      ctx.translate(centre, ground - 8);
+      paintBank(ctx, 116, 9);
+      if (id === 'orchard') paintAppleOrchard(ctx);
+      else paintOldMill(ctx);
+      ctx.restore();
+    }
   }
 }
 

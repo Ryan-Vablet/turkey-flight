@@ -1,4 +1,4 @@
-type Cue = 'launch' | 'flap' | 'bounce' | 'land' | 'stamp' | 'ratchet' | 'feather' | 'delivery' | 'bite' | 'ring' | 'duck' | 'snowball' | 'poop' | 'gate';
+type Cue = 'launch' | 'flap' | 'bounce' | 'land' | 'stamp' | 'ratchet' | 'feather' | 'delivery' | 'bite' | 'ring' | 'duck' | 'snowball' | 'poop' | 'gate' | 'midnight' | 'balloon' | 'steam';
 let audio: AudioContext | undefined;
 
 export function unlockAudio() {
@@ -20,6 +20,10 @@ export function soundCue(cue: Cue) {
     duck: [[420, 220, .115, 0]],
     snowball: [[720, 340, .06, 0], [310, 160, .13, .045]],
     gate: [[620, 420, .10, 0], [465, 205, .16, .06]],
+    balloon: [[210, 86, .18, 0], [132, 98, .12, .10]],
+    steam: [[460, 810, .12, 0], [725, 445, .16, .10]],
+    midnight: [[523, 526, .72, 0], [784, 788, .55, .04], [659, 661, .4, .45],
+      [784, 786, .45, .72], [1047, 1051, .85, 1.02], [659, 660, .72, 1.04]],
     poop: [[175, 92, .11, 0], [114, 85, .07, .1]],
     ring: [[294, 440, .12, 0], [440, 554, .12, .09], [554, 880, .21, .18]],
     ratchet: [[170, 95, .042, 0]],

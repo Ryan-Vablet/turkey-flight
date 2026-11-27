@@ -1,5 +1,5 @@
 import { START_X, type HayBale } from './flight-model';
-import { WORLD_UNITS_PER_METRE, type Stage } from './stage';
+import { STAGE_TWO, WORLD_UNITS_PER_METRE, type Stage } from './stage';
 import { grannyWelcomeX } from './celebration';
 import { LAWN_X, paintGrannyCottage, paintLandingLawn, paintMeadow } from './route-art';
 
@@ -237,42 +237,6 @@ function pines(ctx: CanvasRenderingContext2D, view: WinterView, speed: number, s
   }
 }
 
-function fallbackCottage(ctx: CanvasRenderingContext2D, x: number, ground: number, time: number) {
-  ctx.save();
-  ctx.translate(x, ground - 13);
-  oval(ctx, 17, 3, 79, 13, '#70492e58');
-  oval(ctx, -31, 7, 40, 8, '#efc88785');
-  deciduous(ctx, 71, 0, 1.47, 0, 0, true);
-  deciduous(ctx, -72, 2, 1.02, 0, 0, false);
-  fill(ctx, 'M-57 -5 V-62 L-18 -93 L19 -58 L76 -63 V-3 Q29 3 -9 2Z',
-    shade(ctx, -93, 0, [[0, '#d19c75'], [.49, '#a1615f'], [1, '#634456']]), ink, 1.9);
-  fill(ctx, 'M18 -56 L75 -62 L75 -5 L16 -3Z', '#69475b', ink);
-  fill(ctx, 'M-57 -6 V-57 L-19 -86 L18 -56 L16 -5Z', '#ab695d');
-  line(ctx, 'M-54 -45 L16 -43 M-54 -35 L16 -32 M-54 -22 L16 -20 M-53 -10 L16 -9 M19 -45 L74 -47 M19 -34 L74 -37 M19 -22 L74 -25 M19 -12 L74 -14', '#603949a0');
-  fill(ctx, 'M38 -78 L36 -114 L51 -113 L52 -71Z', '#845b62', ink, 1.4);
-  line(ctx, 'M39 -103 L51 -103 M39 -93 L50 -93 M45 -103 L45 -96 M45 -93 L45 -87', '#4c3f57', .85);
-  fill(ctx, 'M32 -112 L33 -119 Q44 -123 56 -118 L54 -110 Q43 -109 32 -112Z', '#a66d55', '#673e42', 1.4);
-  fill(ctx, 'M-65 -60 Q-47 -71 -25 -100 L-18 -106 L34 -108 L85 -63 L75 -55 L21 -57 L-18 -91 Q-35 -72 -55 -53Z', '#394259', ink, 2);
-  fill(ctx, 'M-65 -64 Q-49 -74 -25 -103 Q-21 -111 -15 -108 Q8 -114 35 -112 L83 -68 Q91 -61 82 -59 Q67 -63 55 -61 Q36 -61 25 -61 Q16 -61 10 -70 Q-4 -86 -17 -98 Q-32 -80 -46 -69 Q-58 -58 -65 -61Z',
-    shade(ctx, -113, -60, [[0, '#bc7450'], [.48, '#a85c46'], [1, '#774738']]), '#653c45', 1.2);
-  line(ctx, 'M-16 -105 Q1 -109 31 -109 M22 -92 Q37 -80 54 -71 M-49 -75 Q-42 -79 -37 -85 M45 -71 Q61 -67 67 -67', '#e7ab708f', 1.25);
-  fill(ctx, 'M-16 -72 A7 7 0 1 1 -15.99 -72Z', '#f9d998', '#683e4a', 2.3);
-  line(ctx, 'M-23 -65 H-9 M-16 -71 V-57', '#764753', 1);
-  amberWindow(ctx, -39, -33, .78);
-  amberWindow(ctx, 49, -33, 1);
-  fill(ctx, 'M-15 -5 L-14 -35 Q-5 -45 4 -35 V-4Z', '#283e45', '#633c49', 2);
-  line(ctx, 'M-10 -5 V-34 M-4 -5 V-37 M1 -5 V-35', '#77aaa6', .8);
-  oval(ctx, -.5, -18, 1.45, 1.55, brass);
-  fill(ctx, 'M-18 -4 L7 -4 L11 2 L-22 2Z', '#c99b6b', '#826245', 1.1);
-  line(ctx, 'M-2 -30 V-34', brass, .9);
-  for (let i = 0; i < 6; i++) {
-    const smokeAge = ((time * 8 + i * 8) % 55) / 55;
-    oval(ctx, 44 + 28 * smokeAge + Math.sin(i) * 4 - 4, -120 - 51 * smokeAge,
-      3 + smokeAge * 12, 1.7 + smokeAge * 6, `rgba(228,223,233,${(1 - smokeAge) * .17})`);
-  }
-  ctx.restore();
-}
-
 function amberWindow(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number) {
   ctx.save();
   ctx.translate(x, y);
@@ -386,7 +350,7 @@ function gift(ctx: CanvasRenderingContext2D, x: number, y: number, size: number,
   ctx.restore();
 }
 
-function workshop(ctx: CanvasRenderingContext2D, x: number, ground: number, time: number | null, label: string) {
+export function paintWinterWorkshop(ctx: CanvasRenderingContext2D, x: number, ground: number, time: number | null, label: string) {
   ctx.save();
   ctx.translate(x, ground - 20);
   oval(ctx, 24, 12, 146, 20, '#5c70884a');
@@ -503,13 +467,13 @@ function runway(ctx: CanvasRenderingContext2D, x: number, ground: number, width:
 }
 
 function paintedBackdrop(ctx: CanvasRenderingContext2D, view: WinterView, art: HTMLImageElement) {
-  const { width, sky, ground, cameraX, stage } = view;
+  const { width, sky, ground, cameraX } = view;
   const skyHeight = ground + 4 - sky;
   const aspect = art.naturalWidth / art.naturalHeight;
   const tileWidth = Math.max(skyHeight * aspect, width * 1.10);
   const tileHeight = tileWidth / aspect;
   const tileTop = sky - (tileHeight - skyHeight) * .13;
-  const backScroll = Math.max(0, Math.min(1, cameraX / (stage.destinationMetres * WORLD_UNITS_PER_METRE)));
+  const backScroll = Math.max(0, Math.min(1, cameraX / (STAGE_TWO.destinationMetres * WORLD_UNITS_PER_METRE)));
   // Pan within one painting so the moon approaches with the terrain without repeating.
   const offset = tileWidth - width - width * .06 * (1 - backScroll);
   ctx.drawImage(art, -offset, tileTop, tileWidth, tileHeight);
@@ -641,25 +605,27 @@ function seasonalField(ctx: CanvasRenderingContext2D, view: WinterView, frost: n
   }
 }
 
-export function paintWinterWorld(
+export function paintWinterLandscape(
   ctx: CanvasRenderingContext2D, view: WinterView, panorama?: HTMLImageElement, meadow?: HTMLImageElement,
 ) {
-  const { width, ground, cameraX, t, reducedMotion, celebrationTime, stage } = view;
-  const time = reducedMotion ? 0 : t;
-  const metres = routeMetres(view.x ?? cameraX + START_X);
+  const metres = routeMetres(view.x ?? view.cameraX + START_X);
   const night = ease(82, 825, metres);
   const frost = ease(72, 510, metres);
   const snowpack = ease(300, 820, metres);
   changingSky(ctx, view, night, panorama, meadow);
   woodland(ctx, view, frost, snowpack, night);
   seasonalField(ctx, view, frost, snowpack);
+}
+
+export function paintWinterLandmarks(ctx: CanvasRenderingContext2D, view: WinterView) {
+  const { width, ground, cameraX, t, reducedMotion, celebrationTime, stage } = view;
+  const time = reducedMotion ? 0 : t;
+  const night = ease(82, 825, routeMetres(view.x ?? cameraX + START_X));
   for (const { id, name, metres } of stage.landmarks) {
     const worldX = START_X + metres * WORLD_UNITS_PER_METRE;
     const centre = worldX - cameraX;
     if (id === 'cottage' && centre + 270 > 0 && centre - 125 < width) {
-      if (centre + 125 > 0 && !paintGrannyCottage(ctx, centre, width, ground)) {
-        fallbackCottage(ctx, centre + 32, ground, time);
-      }
+      paintGrannyCottage(ctx, centre, width, ground);
       paintLandingLawn(ctx, cameraX, width, ground, true, worldX);
       guidepost(ctx, centre + 202, ground - 8, name, '#cca172');
       lantern(ctx, centre - 56, ground - 7, .68);
@@ -675,9 +641,11 @@ export function paintWinterWorld(
       bellPass(ctx, centre, ground - 9, time, name);
     } else if (id === 'workshop') {
       const door = centre + WORKSHOP_DOOR_OFFSET;
-      if (door > -188 && door < width + 188) workshop(ctx, door, ground, celebrationTime, name);
-      runway(ctx, centre, ground, width, stage.zoneRadius * WORLD_UNITS_PER_METRE,
-        stage.bullRadius * WORLD_UNITS_PER_METRE, celebrationTime !== null);
+      if (door > -188 && door < width + 188) paintWinterWorkshop(ctx, door, ground, celebrationTime, name);
+      if (stage.id === 'stage-two') {
+        runway(ctx, centre, ground, width, stage.zoneRadius * WORLD_UNITS_PER_METRE,
+          stage.bullRadius * WORLD_UNITS_PER_METRE, celebrationTime !== null);
+      }
     }
   }
 }
@@ -725,7 +693,7 @@ export function paintDecemberLauncher(
   for (const sx of [18, 33]) {
     ctx.save();
     ctx.translate(sx, -7);
-    ctx.scale(1, 1 - compression * (reducedMotion ? .23 : .42));
+    ctx.scale(1, 1 - compression * (reducedMotion ? .23 : .42) + recoil * .32);
     line(ctx, coil, '#3f3646', 3.45);
     line(ctx, coil, '#e9b471', 1.65);
     ctx.restore();

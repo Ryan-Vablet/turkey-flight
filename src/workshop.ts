@@ -1,7 +1,7 @@
-import drumstick from 'lucide-static/icons/drumstick.svg?raw';
 import lock from 'lucide-static/icons/lock-keyhole.svg?raw';
 import check from 'lucide-static/icons/check.svg?raw';
 import wrench from 'lucide-static/icons/wrench.svg?raw';
+import plane from 'lucide-static/icons/plane.svg?raw';
 import closeIcon from 'lucide-static/icons/x.svg?raw';
 import sparkles from 'lucide-static/icons/sparkles.svg?raw';
 import candyCane from 'lucide-static/icons/candy-cane.svg?raw';
@@ -10,9 +10,13 @@ import footprints from 'lucide-static/icons/footprints.svg?raw';
 import stamp from 'lucide-static/icons/stamp.svg?raw';
 import { canStartTour, savePilot, upgradeTracks, type Pilot, type UpgradeTrack } from './pilot';
 import { modulesCatalog } from './equipment';
+import { wingRefillSeconds } from './flight-model';
 import { branchPanelMarkup, branchTicketMarkup, createBranchBlueprint } from './branch-blueprint';
 import { clubPanels, createFlightClub } from './flight-club';
+import { acknowledgeOrder, moveTabUnderline, pickPart, revealUnlockedPart, stopWorkshopMotion, turnBlueprint, turnOrder } from './workshop-motion';
+import { clearWorkOrderStamp, stampWorkOrder } from './workshop-postmark';
 import './workshop.css';
+import './workshop-motion.css';
 
 const partArt = (track: UpgradeTrack) =>
   `<img alt="" draggable="false" loading="lazy" width="224" height="224" src="/art/workshop/${track}.webp">`;
@@ -28,7 +32,7 @@ const upgrades = {
     points: [[294, 173], [187, 109], [79, 50]],
   },
   wing: {
-    name: 'Wing rig', icon: partArt('wing'), effect: '+1 flap per flight',
+    name: 'Wing rig', icon: partArt('wing'), effect: '+1 flap and +1 reserve',
     parts: [
       ['Spare Pinion', 'A fresh flight feather gives you one more climb.'],
       ['Tailwind Stitch', 'Reinforced seams save another flap for the long haul.'],
@@ -81,14 +85,20 @@ const center = [430, 253] as const;
 type Tier = 0 | 1 | 2;
 type Part = { track: UpgradeTrack; tier: Tier | 'bonus' };
 type WorkshopPage = 'tree' | 'bonuses' | 'club';
+type NextDeparture = { label: string; depart: () => void };
 const tiers = [0, 1, 2] as const;
 const parts = upgradeTracks.flatMap(track => tiers.map(tier => ({ track, tier })));
 const bonuses = upgradeTracks.map(track => ({ track, tier: 'bonus' as const }));
 
 const glyph = (svg: string) => `<span class="wk-glyph" aria-hidden="true">${svg}</span>`;
-const coin = `<span class="wk-coin" aria-hidden="true">${drumstick}</span>`;
+const coin = `<span class="wk-coin" aria-hidden="true"></span>`;
 const nameOf = ({ track, tier }: Part) => tier === 'bonus' ? bonusParts[track].name : upgrades[track].parts[tier][0];
-const effectOf = ({ track, tier }: Part) => tier === 'bonus' ? bonusParts[track].effect : upgrades[track].effect;
+function effectOf({ track, tier }: Part) {
+  if (tier === 'bonus') return bonusParts[track].effect;
+  const effect = upgrades[track].effect;
+  if (track !== 'wing') return effect;
+  return effect + ' · Refill ' + wingRefillSeconds(tier).toFixed(2) + ' → ' + wingRefillSeconds(tier + 1).toFixed(2) + ' s';
+}
 const priceOf = ({ tier }: Part) => tier === 'bonus' ? bonusPrice : prices[tier];
 const emblem = (track: UpgradeTrack) => `<span class="wk-emblem" data-track="${track}" aria-hidden="true">
   <span class="wk-emblem-face">${glyph(bonusParts[track].icon)}</span>
@@ -166,9 +176,9 @@ export function createWorkshop(pilot: Pilot, onPurchase: () => void, onClose: ()
       <section class="wk-blueprint" aria-label="Workshop blueprints">
         <div class="wk-chart-header">
           <div class="wk-tabs" role="tablist" aria-label="Workshop departments">
-            <button type="button" role="tab" id="wk-tab-tree" aria-controls="wk-tree" aria-selected="true">Upgrade tree</button>
+            <button type="button" role="tab" id="wk-tab-tree" aria-controls="wk-tree" aria-selected="true">${glyph(wrench)}Upgrade tree<span class="wk-tab-underline" aria-hidden="true"></span></button>
             <button type="button" role="tab" id="wk-tab-bonuses" aria-controls="wk-bonuses" aria-selected="false" tabindex="-1">${glyph(sparkles)}Bonus parts</button>
-            <button type="button" role="tab" id="wk-tab-club" aria-controls="wk-club" aria-selected="false" tabindex="-1">Flight club</button>
+            <button type="button" role="tab" id="wk-tab-club" aria-controls="wk-club" aria-selected="false" tabindex="-1">${glyph(plane)}Flight club</button>
           </div>
           <span class="wk-installed" id="wk-installed"></span>
         </div>
@@ -210,13 +220,22 @@ export function createWorkshop(pilot: Pilot, onPurchase: () => void, onClose: ()
     </div>
     <p class="sr-only" id="wk-update" role="status"></p>
     ${club.confirm}
+  </div>
+  <div class="wk-depart-bar">
+    <button class="game-button green wk-depart" type="button" hidden><span></span>${glyph(plane)}</button>
   </div>`;
   document.body.append(dialog);
 
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   const closeButton = find<HTMLButtonElement>('.wk-close');
+  const bench = find('.wk-bench');
+  const departButton = find<HTMLButtonElement>('.wk-depart');
   const purchase = find<HTMLButtonElement>('#wk-details .wk-buy');
   const balance = find('#wk-balance');
+  const underline = find('.wk-tab-underline');
+  const coreTicket = find('#wk-details');
+  const branchTicket = find('#wk-branch-ticket');
+  const clubTicket = find('#wk-club-ticket');
   const installed = find('#wk-installed');
   const title = find('#wk-selected-part');
   const enamel = find('.wk-enamel');
@@ -230,8 +249,10 @@ export function createWorkshop(pilot: Pilot, onPurchase: () => void, onClose: ()
   const pages = ['tree', 'bonuses', 'club'] as const;
   const tabs = pages.map(id => ({ id, tab: find<HTMLButtonElement>(`#wk-tab-${id}`), panel: find(`#wk-${id}`) }));
   let opener: HTMLElement | undefined;
+  let departure: NextDeparture | undefined;
   let page: WorkshopPage = 'tree';
   let advanced = canStartTour(pilot);
+  const activeTicket = () => page === 'club' ? clubTicket : page === 'tree' && advanced ? branchTicket : coreTicket;
   const selected: Record<'tree' | 'bonuses', Part> = {
     tree: parts.find(part => part.tier === pilot.ranks[part.track]) ?? parts[0],
     bonuses: bonuses.find(({ track }) => pilot.ranks[track] > 0 && !pilot.bonuses[track]) ?? bonuses[0],
@@ -249,20 +270,38 @@ export function createWorkshop(pilot: Pilot, onPurchase: () => void, onClose: ()
     selected.bonuses = bonuses[0];
     specialView.selectTrack('spring');
   }
-  function purchased() { render(); onPurchase(); }
-  find('#wk-core-plan').onclick = () => { advanced = false; render(); };
-  find('#wk-special-plan').onclick = () => { advanced = true; render(); };
+  function purchased(button: HTMLElement) {
+    const previousBalance = balance.textContent;
+    render();
+    onPurchase();
+    acknowledgeOrder(button, previousBalance !== balance.textContent ? balance : null);
+    stampWorkOrder(activeTicket(), page === 'club' ? 'wearing' : 'installed');
+  }
+  function switchPlan(special: boolean) {
+    if (advanced === special) return;
+    clearWorkOrderStamp(activeTicket());
+    advanced = special;
+    render();
+    turnBlueprint(find(special ? '#wk-specials' : '#wk-core'), special ? 1 : -1);
+    turnOrder(activeTicket());
+  }
+  find('#wk-core-plan').onclick = () => switchPlan(false);
+  find('#wk-special-plan').onclick = () => switchPlan(true);
   find('#wk-open-branch').onclick = () => {
     specialView.selectTrack(selected.tree.track);
-    advanced = true;
-    render();
+    switchPlan(true);
     find('#wk-special-plan').focus();
   };
 
-  for (const [index, { id, tab }] of tabs.entries()) {
+  for (const [index, { id, tab, panel }] of tabs.entries()) {
     tab.addEventListener('click', () => {
+      if (id === page) return;
+      const direction = index > pages.indexOf(page) ? 1 : -1;
+      clearWorkOrderStamp(activeTicket());
       page = id;
       render();
+      turnBlueprint(panel, direction);
+      turnOrder(activeTicket());
     });
     tab.addEventListener('keydown', event => {
       const previous = (index + tabs.length - 1) % tabs.length;
@@ -283,8 +322,10 @@ export function createWorkshop(pilot: Pilot, onPurchase: () => void, onClose: ()
     const indicator = button.querySelector<HTMLElement>('.wk-bonus-state');
     button.addEventListener('click', () => {
       if (page === 'club') return;
+      const changed = selected[page] !== part;
       selected[page] = part;
       render();
+      if (changed) pickPart(button, coreTicket);
       const status = requirement.textContent || (purchase.disabled ? 'Installed.' : `${priceOf(part)} drumstick stamps to install.`);
       update.textContent = `${nameOf(part)}. ${effectOf(part)} ${status}`;
     });
@@ -303,11 +344,12 @@ export function createWorkshop(pilot: Pilot, onPurchase: () => void, onClose: ()
       tab.setAttribute('aria-selected', String(id === page));
       tab.tabIndex = id === page ? 0 : -1;
       panel.hidden = id !== page;
+      if (id === page) moveTabUnderline(underline, tab);
     }
     const showAdvanced = page === 'tree' && advanced;
-    find('#wk-details').hidden = page === 'club' || showAdvanced;
-    find('#wk-branch-ticket').hidden = !showAdvanced;
-    find('#wk-club-ticket').hidden = page !== 'club';
+    coreTicket.hidden = page === 'club' || showAdvanced;
+    branchTicket.hidden = !showAdvanced;
+    clubTicket.hidden = page !== 'club';
     find('.wk-legend').hidden = page === 'club';
     find('#wk-core').hidden = advanced;
     find('#wk-specials').hidden = !advanced;
@@ -377,37 +419,45 @@ export function createWorkshop(pilot: Pilot, onPurchase: () => void, onClose: ()
     if (tier === 'bonus') pilot.bonuses[track] = true;
     else pilot.ranks[track]++;
     savePilot(pilot);
-    nodes.find(item => item.part === part)?.button.focus({ preventScroll: event.detail > 0 });
-    render();
+    const node = nodes.find(item => item.part === part)!;
+    purchased(node.button);
+    node.button.focus({ preventScroll: event.detail > 0 });
 
     const next = tier === 'bonus' ? undefined : nodes.find(item => item.part.track === track && item.part.tier === tier + 1);
-    if (next && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      next.button.animate([
-        { scale: '.72', opacity: '.55' }, { scale: '1.06', opacity: '1', offset: .62 }, { scale: '1', opacity: '1' },
-      ], { duration: 360, easing: 'cubic-bezier(.18,.84,.22,1)' });
-    }
+    if (next) revealUnlockedPart(next.button, next.line);
     const unlocked = [next && nameOf(next.part), tier === 0 && bonusParts[track].name].filter(Boolean).join(' and ');
     update.textContent = `${nameOf(part)} installed. ${unlocked ? `${unlocked} unlocked. ` : ''}${pilot.stamps} ${pilot.stamps === 1 ? 'stamp' : 'stamps'} remaining.`;
-    onPurchase();
   });
 
   function close() { if (dialog.open) dialog.close(); }
   closeButton.addEventListener('click', close);
+  departButton.addEventListener('click', () => { if (departure && dialog.open) dialog.close('depart'); });
   dialog.addEventListener('close', () => {
-    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    if (dialog.open) return;
+    stopWorkshopMotion();
+    clearWorkOrderStamp(activeTicket());
+    const depart = dialog.returnValue === 'depart' ? departure?.depart : undefined;
+    departure = undefined;
+    if (!depart && opener?.getClientRects().length) opener.focus({ preventScroll: true });
     opener = undefined;
     onClose();
+    depart?.();
   });
 
   return {
     resetView,
-    open() {
+    open(next?: NextDeparture) {
       if (dialog.open) return;
+      departure = next;
+      departButton.hidden = !next;
+      departButton.firstElementChild!.textContent = next?.label ?? '';
+      dialog.returnValue = '';
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
       update.textContent = '';
       render();
       dialog.showModal();
       dialog.scrollTop = 0;
+      bench.scrollTop = 0;
       closeButton.focus({ preventScroll: true });
     },
     close,

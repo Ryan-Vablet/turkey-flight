@@ -1,18 +1,29 @@
 import Phaser from 'phaser';
 import type { ModuleId } from './equipment';
 import { paintFarm } from './farm-art';
-import { CELEBRATION_SECONDS, grannyWelcomeX } from './celebration';
+import { CELEBRATION_SECONDS, MIDNIGHT_SHOW_SECONDS, MIDNIGHT_STRIKE_SECONDS, grannyWelcomeX } from './celebration';
 import { COTTAGE_DOOR_OFFSET } from './route-art';
 import { WORKSHOP_DOOR_OFFSET } from './winter-art';
 import type { Pilot, ScarfId } from './pilot';
-import { WORLD_UNITS_PER_METRE, type Stage } from './stage';
-import { FlightModel, GROUND, START_X, type FlightEvent, type FlightRanks, type FlightSnapshot } from './flight-model';
+import { JOURNEY_CHECKPOINT_METRES, WORLD_UNITS_PER_METRE, endsInTimesSquare, type Stage } from './stage';
+import { FlightModel, GROUND, START_X, type FlightEvent as ModelEvent, type FlightRanks, type FlightSnapshot } from './flight-model';
 
-export type { FlightEvent, FlightRanks, FlightSnapshot } from './flight-model';
+export type { FlightRanks, FlightSnapshot } from './flight-model';
+export type FlightEvent = ModelEvent | 'midnight';
 
 const POST_RENDER = Phaser.Core.Events.POST_RENDER;
 const MEADOW_TEXTURE = 'meadow-panorama';
 const DECEMBER_TEXTURE = 'december-panorama';
+const MIDNIGHT_TEXTURE = 'midnight-panorama';
+
+function describeFlight(stage: Stage) {
+  switch (stage.id) {
+    case 'full-journey': return 'A turkey flies from Granny’s Pad past Santa’s Workshop, over the East River, and into Times Square for the ball drop.';
+    case 'stage-three': return 'A turkey flies from Santa’s workshop over the East River to the Times Square ball drop, past parade balloons, rooftop steam and distant fireworks.';
+    case 'stage-two': return 'A turkey flies from Granny’s autumn lawn into the snowy North Pole, through lantern gates and falling reindeer drops.';
+    case 'stage-one': return 'A scarf-wearing turkey flies over an autumn farm.';
+  }
+}
 
 function measureField(parent: HTMLElement) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -41,9 +52,11 @@ class FarmView extends Phaser.GameObjects.GameObject {
     private readonly getField: () => ReturnType<typeof measureField>,
     private readonly meadow: HTMLImageElement | undefined,
     private readonly winterPanorama: HTMLImageElement | undefined,
+    private readonly midnightPanorama: HTMLImageElement | undefined,
     private readonly reducedMotion: MediaQueryList,
     private readonly getCelebrationTime: () => number | null,
     private readonly getScarf: () => ScarfId,
+    private readonly getAmbientTime: () => number,
   ) {
     super(scene, 'FarmView');
   }
@@ -59,7 +72,15 @@ class FarmView extends Phaser.GameObjects.GameObject {
     let zoom = 1;
     let width = field.logicalWidth;
     let cameraX = Math.max(0, x - Math.min(width * 0.26, 175));
-    if (celebrationTime !== null) {
+    if (celebrationTime !== null && endsInTimesSquare(this.model.stage)) {
+      const target = START_X + this.model.stage.destinationMetres * WORLD_UNITS_PER_METRE;
+      const left = Math.min(x - 65, target - 78), right = Math.max(x + 65, target + 78);
+      const pan = 1 - (1 - Math.min(1, celebrationTime / 1.05)) ** 3;
+      const framedZoom = Math.min(1.05, width / (right - left + 55));
+      zoom += (framedZoom - 1) * pan;
+      width = field.logicalWidth / zoom;
+      cameraX += ((left + right - width) / 2 - cameraX) * pan;
+    } else if (celebrationTime !== null) {
       const doorOffset = this.model.stage.id === 'stage-two' ? WORKSHOP_DOOR_OFFSET : COTTAGE_DOOR_OFFSET;
       const door = START_X + this.model.stage.destinationMetres * WORLD_UNITS_PER_METRE + doorOffset;
       const granny = grannyWelcomeX(x, door);
@@ -89,8 +110,9 @@ class FarmView extends Phaser.GameObjects.GameObject {
       x, y, vy, phase, charge, flap, t, bales, stamps, feathers, rings, boostRemaining, effects, bestX, descending, celebrationTime,
       preview: this.model.launchPreview(),
       reducedMotion: this.reducedMotion.matches,
+      ambientTime: this.getAmbientTime(),
       scarf: this.getScarf(),
-    }, this.meadow, this.winterPanorama);
+    }, this.meadow, this.winterPanorama, this.midnightPanorama);
     ctx.restore();
   }
 }
@@ -119,14 +141,17 @@ export async function createFlight(
   let destroyed = false;
   let celebrationStart: number | null = null;
   let celebrationDone = false;
+  let midnightStruck = false;
+  let ambientTime = 0;
   let equippedScarf = initialScarf;
   let resolveFirstPaint: () => void;
   const firstPaint = new Promise<void>((resolve) => { resolveFirstPaint = resolve; });
 
   function celebrationTime() {
     if (celebrationStart === null) return null;
-    if (celebrationDone || reducedMotion.matches) return CELEBRATION_SECONDS;
-    return Math.min(CELEBRATION_SECONDS, model.t - celebrationStart);
+    const duration = endsInTimesSquare(model.stage) ? MIDNIGHT_SHOW_SECONDS : CELEBRATION_SECONDS;
+    if (celebrationDone || reducedMotion.matches) return duration;
+    return Math.min(duration, model.t - celebrationStart);
   }
 
   function finishCelebration() {
@@ -155,6 +180,7 @@ export async function createFlight(
     preload() {
       this.load.image(MEADOW_TEXTURE, `${import.meta.env.BASE_URL}art/meadow-panorama.webp`);
       this.load.image(DECEMBER_TEXTURE, `${import.meta.env.BASE_URL}art/december-panorama.webp`);
+      this.load.image(MIDNIGHT_TEXTURE, `${import.meta.env.BASE_URL}art/midnight-panorama.webp`);
     }
 
     create() {
@@ -164,12 +190,13 @@ export async function createFlight(
         return image instanceof HTMLImageElement ? image : undefined;
       };
       this.add.existing(new FarmView(this, model, () => field, sceneImage(MEADOW_TEXTURE),
-        sceneImage(DECEMBER_TEXTURE), reducedMotion, celebrationTime, () => equippedScarf));
+        sceneImage(DECEMBER_TEXTURE), sceneImage(MIDNIGHT_TEXTURE), reducedMotion, celebrationTime, () => equippedScarf, () => ambientTime));
       this.game.events.once(POST_RENDER, resolveFirstPaint);
     }
 
-    update(time: number) {
+    update(time: number, delta: number) {
       if (paused || document.hidden) return;
+      if (!reducedMotion.matches) ambientTime += Math.min(delta, 100) / 1000;
       if (model.phase === 'charging') {
         if (model.updateCharge(heldAt(time))) publish();
         return;
@@ -178,8 +205,16 @@ export async function createFlight(
       lastFrameTime = time;
       if (events.length || model.metres !== lastMetres || model.canLand !== lastCanLand || model.aimForBullseye !== lastAimForBullseye ||
           lastBoosted !== (model.boostRemaining > 0) || lastDodgeCooling !== (model.dodgeCooldown > 0)) publish(events);
-      if (celebrationStart !== null && !celebrationDone &&
-          model.t - celebrationStart >= (reducedMotion.matches ? 1.8 : CELEBRATION_SECONDS)) finishCelebration();
+      if (celebrationStart !== null && !celebrationDone) {
+        const city = endsInTimesSquare(model.stage);
+        const elapsed = model.t - celebrationStart;
+        if (city && !midnightStruck && (reducedMotion.matches || elapsed >= MIDNIGHT_STRIKE_SECONDS)) {
+          midnightStruck = true;
+          onEvent('midnight');
+        }
+        const duration = city ? MIDNIGHT_SHOW_SECONDS : CELEBRATION_SECONDS;
+        if (elapsed >= (reducedMotion.matches ? 1.8 : duration)) finishCelebration();
+      }
     }
   }
 
@@ -200,9 +235,14 @@ export async function createFlight(
 
   await firstPaint;
   game.canvas.setAttribute('role', 'img');
+  game.canvas.setAttribute('aria-label', describeFlight(initialStage));
 
   game.events.on(POST_RENDER, () => {
-    const animating = model.phase === 'flying'
+    const floatingPickups = !reducedMotion.matches && (model.phase === 'charging' || model.phase === 'ready');
+    const cityScenery = model.stage.id === 'stage-three' ||
+      (model.stage.id === 'full-journey' && model.metres > JOURNEY_CHECKPOINT_METRES);
+    const animating = floatingPickups || model.phase === 'flying'
+      || (cityScenery && !reducedMotion.matches && !celebrationDone)
       || (model.phase === 'charging' && model.charge < 1)
       || (celebrationStart !== null && !celebrationDone)
       || model.effects.length > 0;
@@ -257,10 +297,10 @@ export async function createFlight(
       if (destroyed) return;
       celebrationStart = null;
       celebrationDone = false;
+      midnightStruck = false;
+      ambientTime = 0;
       model.reset(ranks, best, undefined, stage, bonuses, modules);
-      game.canvas.setAttribute('aria-label', stage.id === 'stage-two'
-        ? 'A turkey flies from Granny’s autumn lawn into the snowy North Pole, through lantern gates and falling reindeer drops.'
-        : 'A scarf-wearing turkey flies over an autumn farm.');
+      game.canvas.setAttribute('aria-label', describeFlight(stage));
       publish();
       game.loop.wake();
     },

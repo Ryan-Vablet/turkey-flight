@@ -1,0 +1,77 @@
+.menu-cover-outgoing {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #app[data-screen='menu'] { --menu-settle: cubic-bezier(.16, 1, .3, 1); }
+
+  #app[data-screen='menu'] #menu h1 {
+    position: relative;
+    transform-origin: 52% 72%;
+    animation: menu-register-title 610ms var(--menu-settle);
+  }
+
+  /* Catch the light on the embossed title without lighting up the sky around it. */
+  #app[data-screen='menu'] #menu h1::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    mask: url('/art/title-logo.webp') center / contain no-repeat;
+    background: linear-gradient(114deg, transparent 41%, #fff4cf 50%, transparent 59%) 100% 0 / 245% 100%;
+    opacity: 0;
+    animation: menu-title-gilt 520ms 90ms ease-out;
+  }
+
+  #app[data-screen='menu'] #menu .title-buttons { animation: menu-seat-itinerary 350ms var(--menu-settle); }
+
+  #menu .reset-entry {
+    transition: background-color 140ms ease-out, box-shadow 150ms ease-out;
+  }
+
+  #menu button .icon, #app[data-screen='menu'] #game-tools .icon {
+    transition: rotate 170ms var(--menu-settle), translate 170ms var(--menu-settle), scale 140ms var(--menu-settle);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    #menu .hero-button:hover .icon { translate: 2px -2px; }
+    #menu .workshop-entry:hover .icon { rotate: -11deg; }
+    #menu .reset-entry:hover .icon { rotate: -15deg; }
+    #app[data-screen='menu'] #game-tools button:hover .icon { translate: 0 -1px; }
+  }
+
+  #menu button:active .icon, #app[data-screen='menu'] #game-tools button:active .icon { scale: .86; }
+
+  #app[data-screen='menu'] #manual[open] { animation: menu-set-down-sheet 290ms var(--menu-settle); }
+  #app[data-screen='menu'] #manual[open]::backdrop { animation: menu-set-down-shade 180ms ease-out; }
+
+  @keyframes menu-register-title {
+    0% { translate: 0 -10px; rotate: -1.7deg; scale: 1.025; }
+    56% { translate: 0 1px; rotate: .2deg; scale: .996; }
+    100% { translate: 0 0; rotate: 0deg; scale: 1; }
+  }
+
+  @keyframes menu-title-gilt {
+    0% { background-position: 100% 0; opacity: 0; }
+    26% { opacity: .23; }
+    100% { background-position: 0 0; opacity: 0; }
+  }
+
+  @keyframes menu-seat-itinerary {
+    from { translate: 0 7px; }
+    to { translate: 0 0; }
+  }
+
+  @keyframes menu-set-down-sheet {
+    from { opacity: .65; translate: 0 9px; rotate: -.85deg; }
+    to { opacity: 1; translate: 0 0; rotate: 0deg; }
+  }
+
+  @keyframes menu-set-down-shade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}

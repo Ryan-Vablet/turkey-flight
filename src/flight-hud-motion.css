@@ -1,0 +1,72 @@
+/* Animate the markings on the instruments, keeping their buttons under the pilot's thumb. */
+.flight-screen { --instrument-settle: cubic-bezier(.16,.85,.25,1); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .flight-screen:not([hidden]) .flight-hud,
+  .flight-screen:not([hidden]) .route-instrument {
+    animation: clip-route-chart 305ms var(--instrument-settle);
+  }
+  @keyframes clip-route-chart {
+    from { translate: 0 -9px; opacity: .78; }
+    to { translate: 0 0; opacity: 1; }
+  }
+  .flight-screen[data-phase="charging"] .full-tension::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border: 2px solid var(--paper);
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+    animation: tension-lock 320ms ease-out;
+  }
+  @keyframes tension-lock {
+    from { scale: .96; opacity: .95; }
+    to { scale: 1.16; opacity: 0; }
+  }
+  .flight-screen[data-phase="flying"] .wing-instrument {
+    animation: engage-wings 285ms var(--instrument-settle);
+  }
+  @keyframes engage-wings {
+    from { translate: -8px 2px; rotate: -3deg; opacity: .65; }
+    to { translate: 0 0; rotate: 0deg; opacity: 1; }
+  }
+  .route-stop.reached:not([data-stop="0"]) > i,
+  #land-button.aim-now > .icon {
+    animation: register-landmark 335ms var(--instrument-settle);
+  }
+  @keyframes register-landmark {
+    0% { scale: 1.28; rotate: -8deg; }
+    60% { scale: .94; rotate: 1deg; }
+    100% { scale: 1; rotate: 0deg; }
+  }
+  #flap-icons .wing-spent { animation: spend-wing 210ms ease-out; }
+  #flap-icons .wing-gained { animation: restore-wing 260ms var(--instrument-settle); }
+  @keyframes spend-wing {
+    from { translate: 0 -3px; rotate: -14deg; color: var(--paper); }
+    to { translate: 0 0; rotate: 0deg; }
+  }
+  @keyframes restore-wing {
+    from { translate: 0 3px; rotate: 15deg; scale: 1.2; }
+    to { translate: 0 0; rotate: 0deg; scale: 1; }
+  }
+  .express-ticket:not([hidden]) {
+    transform-origin: 50% 100%;
+    animation: issue-express-ticket 290ms var(--instrument-settle);
+  }
+  @keyframes issue-express-ticket {
+    from { translate: 0 7px; rotate: -3deg; opacity: .72; }
+    to { translate: 0 0; rotate: 0deg; opacity: 1; }
+  }
+  .airspeed-control .icon { transition: translate 120ms ease-out; }
+  #speed-brake[aria-pressed="true"] .icon { translate: -3px 0; }
+  #speed-surge[aria-pressed="true"] .icon { translate: 3px 0; }
+  #duck-button[aria-disabled="true"] > .icon { animation: tuck-indicator 220ms ease-out; }
+  @keyframes tuck-indicator {
+    45% { translate: 0 3px; scale: 1 .85; }
+  }
+  #app:has(#manual[open]) :is(.flight-hud, .route-instrument, .wing-instrument, .route-stop i,
+      .wing-spent, .wing-gained, .express-ticket, #land-button > .icon, #duck-button > .icon) {
+    animation-play-state: paused;
+  }
+}

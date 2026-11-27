@@ -1,0 +1,80 @@
+.wk-tabs button { position: relative; }
+.wk-tabs button[aria-selected='true']:has(.wk-tab-underline) { border-bottom-color: transparent; }
+.wk-tab-underline {
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 2px;
+  background: var(--wk-brass);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #flight-workshop { --wk-settle: cubic-bezier(.16, 1, .3, 1); }
+
+  #flight-workshop[open] .wk-blueprint {
+    animation: wk-lay-plan 360ms var(--wk-settle);
+    transform-origin: 45% 12%;
+  }
+  #flight-workshop[open] .wk-ticket:not([hidden]) {
+    animation: wk-pin-order 340ms var(--wk-settle);
+    transform-origin: 50% 18px;
+  }
+  #club-confirm[open] { animation: wk-pin-order 260ms var(--wk-settle); }
+
+  @keyframes wk-lay-plan {
+    from { transform: translateY(17px) rotate(-.55deg); }
+    to { transform: none; }
+  }
+  @keyframes wk-pin-order {
+    0% { transform: translateY(8px) rotate(1.5deg); }
+    64% { transform: rotate(-.35deg); }
+    100% { transform: none; }
+  }
+
+  /* The native dialog releases focus immediately. Supported browsers keep its paint for the exit. */
+  @supports (transition-behavior: allow-discrete) {
+    :is(#flight-workshop, #club-confirm), :is(#flight-workshop, #club-confirm)::backdrop {
+      opacity: 0;
+      transition: opacity 145ms ease-out, display 145ms allow-discrete, overlay 145ms allow-discrete;
+    }
+    :is(#flight-workshop, #club-confirm)[open], :is(#flight-workshop, #club-confirm)[open]::backdrop {
+      opacity: 1;
+    }
+    :is(#flight-workshop, #club-confirm):not([open]) { pointer-events: none; }
+    @starting-style {
+      :is(#flight-workshop, #club-confirm)[open], :is(#flight-workshop, #club-confirm)[open]::backdrop { opacity: 0; }
+    }
+  }
+
+  .wk-tabs button { transition: color 150ms ease-out; }
+  .wk-tabs .wk-glyph, .wk-close .wk-glyph, .wk-plan-switch button, .wb-track,
+  .wk-buy, .club-tour button, .club-confirm-actions button, #wk-open-branch {
+    transition: scale 130ms var(--wk-settle), translate 160ms var(--wk-settle), rotate 180ms var(--wk-settle),
+                background-color 150ms ease-out, border-color 150ms ease-out;
+  }
+  .wk-node-medal, .wk-bonus-award, .wb-node-icon, .club-print {
+    transition: translate 170ms var(--wk-settle), filter 150ms ease-out;
+  }
+  .club-proof, .wb-node { transition: background-color 150ms ease-out, border-color 150ms ease-out; }
+
+  @media (hover: hover) and (pointer: fine) {
+    .wk-tabs button:hover .wk-glyph { translate: 0 -2px; rotate: -7deg; }
+    .wk-close:hover .wk-glyph { rotate: 8deg; }
+    :is(.wk-node, .wk-bonus-node, .wb-node, .club-proof):hover :is(.wk-node-medal, .wk-bonus-award, .wb-node-icon, .club-print) {
+      translate: 0 -2px;
+    }
+  }
+  :is(.wk-plan-switch button, .wb-track, .wk-buy, .club-tour button, .club-confirm-actions button, #wk-open-branch):enabled:active {
+    scale: .97;
+    translate: 0 1px;
+  }
+  .wk-tabs button:active .wk-glyph, .wk-close:active .wk-glyph { scale: .87; }
+  :is(.wk-node, .wk-bonus-node, .wb-node, .club-proof):active :is(.wk-node-medal, .wk-bonus-award, .wb-node-icon, .club-print) {
+    translate: 0 1px;
+  }
+}
+
+@media (forced-colors: active) {
+  .wk-tab-underline { background: Highlight; forced-color-adjust: none; }
+}

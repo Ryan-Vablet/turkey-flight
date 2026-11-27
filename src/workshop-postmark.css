@@ -1,0 +1,73 @@
+#flight-workshop .wk-buy:disabled:has(> .wk-postmark) {
+  position: relative;
+  color: transparent;
+  background: #eedab1;
+}
+
+.wk-postmark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.wk-postmark-ink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 3px 5px;
+  border: 3px double currentColor;
+  border-radius: 3px 2px 4px 2px;
+  color: #822e24;
+  font-size: .87em;
+  font-weight: 700;
+  letter-spacing: .075em;
+  line-height: 1.1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: rotate(-5deg);
+  animation: wk-imprint 360ms;
+}
+
+.wk-postmark-ink .wk-glyph {
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.wk-postmark-ink .wk-glyph svg {
+  width: .86em;
+  height: .86em;
+  stroke-width: 2.6;
+}
+
+@keyframes wk-imprint {
+  0% {
+    opacity: 0;
+    transform: translate(3px, -7px) rotate(-9deg) scale(1.1);
+    animation-timing-function: cubic-bezier(.42, 0, .86, .45);
+  }
+  34% {
+    opacity: 1;
+    transform: rotate(-5deg) scale(.96, .9);
+    animation-timing-function: cubic-bezier(.16, 1, .3, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-5deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wk-postmark-ink { animation: none; }
+}
+
+@media (forced-colors: active) {
+  #flight-workshop .wk-buy:disabled:has(> .wk-postmark) {
+    forced-color-adjust: none;
+    background: ButtonFace;
+    border-color: GrayText;
+  }
+
+  .wk-postmark-ink { color: ButtonText; }
+}
